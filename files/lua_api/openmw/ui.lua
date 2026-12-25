@@ -604,6 +604,23 @@
 -- @param #number count How many (1 by default; at most the stack)
 
 ---
+-- The open book or scroll.
+-- @type OpenBook
+-- @field openmw.core#GameObject item
+-- @field #boolean canTake Whether the window has a Take button; false if the player already has the item
+
+---
+-- The open book or scroll, or nil. Only for player scripts.
+-- @function [parent=#ui] getBook
+-- @return #OpenBook
+
+---
+-- Take the open book or scroll and close it, as if the player clicked Take: taking owned items is a crime if seen.
+-- Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if no book or scroll is open, or it can not be taken.
+-- @function [parent=#ui] takeBook
+
+---
 -- The rest window, if open: the player opens it with `I.UI.addMode('Rest')`, as the rest key does. Only for player scripts.
 -- @function [parent=#ui] getRest
 -- @return #RestWindow or nil

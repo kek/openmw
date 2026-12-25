@@ -113,6 +113,11 @@ namespace MWGui
 
     void ScrollWindow::onTakeButtonClicked(MyGUI::Widget* /*sender*/)
     {
+        take();
+    }
+
+    void ScrollWindow::take()
+    {
         MWBase::Environment::get().getWindowManager()->playSound(ESM::RefId::stringRefId("Item Book Up"));
 
         MWWorld::ActionTake take(mScroll);

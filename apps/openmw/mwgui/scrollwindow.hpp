@@ -20,6 +20,11 @@ namespace MWGui
         void setPtr(const MWWorld::Ptr& scroll) override;
         void setInventoryAllowed(bool allowed);
 
+        const MWWorld::Ptr& getScroll() const { return mScroll; }
+        bool canTake() const { return mTakeButtonShow && mTakeButtonAllowed; }
+        /// Take the open scroll, as the Take button does
+        void take();
+
         void onClose() override;
         void onResChange(int, int) override { center(); }
 

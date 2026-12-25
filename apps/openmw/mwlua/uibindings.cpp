@@ -39,6 +39,7 @@
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
 #include "../mwgui/alchemywindow.hpp"
+#include "../mwgui/bookwindow.hpp"
 #include "../mwgui/container.hpp"
 #include "../mwgui/dialogue.hpp"
 #include "../mwgui/enchantingdialog.hpp"
@@ -46,6 +47,7 @@
 #include "../mwgui/levelupdialog.hpp"
 #include "../mwgui/messagebox.hpp"
 #include "../mwgui/mode.hpp"
+#include "../mwgui/scrollwindow.hpp"
 #include "../mwgui/serviceoffers.hpp"
 #include "../mwgui/spellcreationdialog.hpp"
 #include "../mwgui/tradewindow.hpp"
@@ -445,6 +447,46 @@ namespace MWLua
                         fn(*window);
                 },
                 name);
+        }
+
+        void addBookApi(sol::table& api, const Context& context)
+        {
+            api["getBook"] = [](sol::this_state thisState) -> sol::object {
+                MWWorld::Ptr ptr;
+                bool canTake = false;
+                if (const auto* book = getModeWindow<MWGui::BookWindow>(MWGui::GM_Book))
+                {
+                    ptr = book->getBook();
+                    canTake = book->canTake();
+                }
+                else if (const auto* scroll = getModeWindow<MWGui::ScrollWindow>(MWGui::GM_Scroll))
+                {
+                    ptr = scroll->getScroll();
+                    canTake = scroll->canTake();
+                }
+                if (ptr.isEmpty())
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                result["item"] = itemObject(ptr);
+                result["canTake"] = canTake;
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["takeBook"] = [luaManager = context.mLuaManager]() {
+                const auto* book = getModeWindow<MWGui::BookWindow>(MWGui::GM_Book);
+                const auto* scroll = getModeWindow<MWGui::ScrollWindow>(MWGui::GM_Scroll);
+                if (book == nullptr && scroll == nullptr)
+                    throw std::runtime_error("No book or scroll is open");
+                if (!(book != nullptr ? book->canTake() : scroll->canTake()))
+                    throw std::runtime_error("The open book or scroll can not be taken");
+                if (book != nullptr)
+                    addModeWindowAction<MWGui::BookWindow>(
+                        luaManager, MWGui::GM_Book, [](MWGui::BookWindow& window) { window.take(); }, "Take book");
+                else
+                    addModeWindowAction<MWGui::ScrollWindow>(
+                        luaManager, MWGui::GM_Scroll, [](MWGui::ScrollWindow& window) { window.take(); },
+                        "Take scroll");
+            };
         }
 
         MWWorld::Ptr requirePlayerItem(const LObject& item)
@@ -1350,6 +1392,7 @@ namespace MWLua
             addDialogueApi(api, context);
             addServiceApi(api, context);
             addContainerApi(api, context);
+            addBookApi(api, context);
             addRestApi(api, context);
             addCraftingApi(api, context);
         }

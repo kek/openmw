@@ -143,6 +143,11 @@ namespace MWGui
 
     void BookWindow::onTakeButtonClicked(MyGUI::Widget* /*sender*/)
     {
+        take();
+    }
+
+    void BookWindow::take()
+    {
         MWBase::Environment::get().getWindowManager()->playSound(ESM::RefId::stringRefId("Item Book Up"));
 
         MWWorld::ActionTake take(mBook);
