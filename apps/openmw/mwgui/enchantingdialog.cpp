@@ -231,6 +231,48 @@ namespace MWGui
         updateLabels();
     }
 
+    void EnchantingDialog::nextCastStyle()
+    {
+        onTypeButtonClicked(mTypeButton);
+    }
+
+    void EnchantingDialog::buy()
+    {
+        onBuyButtonClicked(mBuyButton);
+    }
+
+    std::string EnchantingDialog::getName() const
+    {
+        return mName->getCaption().asUTF8();
+    }
+
+    void EnchantingDialog::setName(const std::string& name)
+    {
+        mName->setCaption(MyGUI::UString(name));
+    }
+
+    void EnchantingDialog::chooseItem(const MWWorld::Ptr& item)
+    {
+        setItem(item);
+        MWBase::Environment::get().getWindowManager()->playSound(item.getClass().getDownSoundId(item));
+        mEnchanting.nextCastStyle();
+        updateLabels();
+    }
+
+    void EnchantingDialog::chooseSoulGem(const MWWorld::Ptr& gem)
+    {
+        mEnchanting.setSoulGem(gem);
+        if (mEnchanting.getGemCharge() == 0)
+        {
+            mEnchanting.setSoulGem(MWWorld::Ptr());
+            MWBase::Environment::get().getWindowManager()->messageBox("#{sNotifyMessage32}");
+            return;
+        }
+        setSoulGem(gem);
+        MWBase::Environment::get().getWindowManager()->playSound(gem.getClass().getDownSoundId(gem));
+        updateLabels();
+    }
+
     void EnchantingDialog::onItemCancel()
     {
         mItemSelectionDialog->setVisible(false);

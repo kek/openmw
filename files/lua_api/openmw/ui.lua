@@ -603,4 +603,202 @@
 -- @param openmw.core#GameObject item
 -- @param #number count How many (1 by default; at most the stack)
 
+---
+-- The rest window, if open: the player opens it with `I.UI.addMode('Rest')`, as the rest key does. Only for player scripts.
+-- @function [parent=#ui] getRest
+-- @return #RestWindow or nil
+
+---
+-- @type RestWindow
+-- @field #boolean canSleep Whether the player may sleep here; otherwise resting only waits
+-- @field #boolean isWaiting Whether time is passing now
+-- @field #number hoursToHeal Hours of rest until health and magicka are full
+
+---
+-- Rest or wait, as the rest window's buttons do; it starts on the next frame. Only for player scripts.
+-- Raises an error if the rest window is not open or time is already passing.
+-- @function [parent=#ui] rest
+-- @param #number hours 1 to 24, or 0 to rest until healed
+
+---
+-- The level up window, if open. Only for player scripts.
+-- @function [parent=#ui] getLevelUp
+-- @return #LevelUpWindow or nil
+
+---
+-- @type LevelUpWindow
+-- @field #number count How many attributes to choose
+-- @field #list<#LevelUpAttribute> attributes
+
+---
+-- @type LevelUpAttribute
+-- @field #string id
+-- @field #number base The attribute's base value
+-- @field #number multiplier How much choosing it raises it
+
+---
+-- Raise these attributes and level up, as choosing them and pressing OK does. Takes effect at the end of the frame.
+-- Only for player scripts. Raises an error if the level up window is not open, or the attributes are not `count`
+-- distinct attribute ids.
+-- @function [parent=#ui] levelUp
+-- @param #list<#string> attributes
+
+---
+-- Persuade the actor in the open dialogue, as the persuasion window does; the response goes to the dialogue history.
+-- Takes effect at the end of the frame. Only for player scripts. Raises an error if there is no dialogue, the actor
+-- can not be persuaded, a question waits for an answer, or the player lacks the gold for a bribe.
+-- @function [parent=#ui] persuade
+-- @param #string kind admire, intimidate, taunt, bribe10, bribe100 or bribe1000
+
+---
+-- The latest messages shown to the player (at most 50, oldest first), including those shown in the dialogue window
+-- and questions. Only for player scripts.
+-- @function [parent=#ui] getMessages
+-- @return #Messages
+
+---
+-- @type Messages
+-- @field #number total How many messages were shown since the game started
+-- @field #list<#string> messages
+
+---
+-- The message box waiting for the player to press a button, if any. Only for player scripts.
+-- @function [parent=#ui] getInteractiveMessage
+-- @return #InteractiveMessage or nil
+
+---
+-- @type InteractiveMessage
+-- @field #string text
+-- @field #list<#string> buttons
+
+---
+-- Press a button of the waiting message box, as clicking it does. Takes effect at the end of the frame. Only for
+-- player scripts. Raises an error if no message box waits, or there is no such button.
+-- @function [parent=#ui] pressMessageButton
+-- @param #number index The button's index in `buttons`
+
+---
+-- The alchemy window, if open. Only for player scripts.
+-- @function [parent=#ui] getAlchemy
+-- @return #AlchemyWindow or nil
+
+---
+-- @type AlchemyWindow
+-- @field #list<openmw.core#GameObject> ingredients The chosen ingredients
+-- @field #list<openmw.core#GameObject> apparatus The apparatus in use
+-- @field #list<#AlchemyEffect> effects What the potion would do
+-- @field #string name The potion's name
+-- @field #number maxCount How many potions the ingredients make at most
+
+---
+-- @type AlchemyEffect
+-- @field #string id The magic effect's id
+-- @field #string affected The affected skill or attribute, if any
+
+---
+-- Add an ingredient from the player's inventory, as clicking it does. Takes effect at the end of the frame. Only for
+-- player scripts.
+-- @function [parent=#ui] addAlchemyIngredient
+-- @param openmw.core#GameObject item
+
+---
+-- Take out the ingredient in a slot. Takes effect at the end of the frame. Only for player scripts.
+-- @function [parent=#ui] removeAlchemyIngredient
+-- @param #number index 1 to 4
+
+---
+-- Brew potions, as Create does; the result is shown as a message. Takes effect at the end of the frame. Only for
+-- player scripts.
+-- @function [parent=#ui] brewPotions
+-- @param #string name The potion's name, or empty to keep the suggested one
+-- @param #number count How many (1 by default; at most `maxCount`)
+
+---
+-- The spellmaking window, if open. Only for player scripts.
+-- @function [parent=#ui] getSpellmaking
+-- @return #SpellmakingWindow or nil
+
+---
+-- @type SpellmakingWindow
+-- @field openmw.core#GameObject actor The spellmaker
+-- @field #string name
+-- @field #list<#string> knownEffects Ids of the magic effects the player may use
+-- @field #list<#MagicEffectParams> effects The chosen effects
+-- @field #number magickaCost
+-- @field #number price
+-- @field #number successChance
+
+---
+-- @type MagicEffectParams
+-- @field #string id The magic effect's id
+-- @field #string affectedSkill For effects on a skill
+-- @field #string affectedAttribute For effects on an attribute
+-- @field #string range self, touch or target
+-- @field #number area
+-- @field #number duration
+-- @field #number magnitudeMin
+-- @field #number magnitudeMax
+
+---
+-- Buy the designed spell, as Buy does; problems are shown as messages. Takes effect at the end of the frame. Only
+-- for player scripts.
+-- @function [parent=#ui] buySpell
+-- @param #string name The spell's name
+
+---
+-- The enchanting window, if open. Only for player scripts.
+-- @function [parent=#ui] getEnchanting
+-- @return #EnchantingWindow or nil
+
+---
+-- @type EnchantingWindow
+-- @field openmw.core#GameObject enchanter The enchanter, or nil when the player enchants
+-- @field openmw.core#GameObject item The item to enchant, if chosen
+-- @field openmw.core#GameObject soulGem The soul gem, if chosen
+-- @field #string name
+-- @field #string type castOnce, castOnStrike, castOnUse or constantEffect
+-- @field #list<#string> knownEffects Ids of the magic effects the player may use
+-- @field #list<#MagicEffectParams> effects The chosen effects
+-- @field #number points The enchantment points the effects take
+-- @field #number maxPoints The enchantment points the item holds
+-- @field #number castCost
+-- @field #number charge The soul gem's charge
+-- @field #number successChance
+-- @field #number price
+
+---
+-- Choose the item to enchant, from the player's inventory. Takes effect at the end of the frame. Only for player
+-- scripts.
+-- @function [parent=#ui] chooseEnchantingItem
+-- @param openmw.core#GameObject item
+
+---
+-- Choose a filled soul gem from the player's inventory. Takes effect at the end of the frame. Only for player scripts.
+-- @function [parent=#ui] chooseSoulGem
+-- @param openmw.core#GameObject item
+
+---
+-- Switch to the next kind of enchantment the item allows, as the type button does. Takes effect at the end of the
+-- frame. Only for player scripts.
+-- @function [parent=#ui] nextEnchantmentType
+
+---
+-- Enchant, as Buy or Create does; problems are shown as messages. Takes effect at the end of the frame. Only for
+-- player scripts.
+-- @function [parent=#ui] enchant
+-- @param #string name The new item's name, or empty to keep it
+
+---
+-- Add a magic effect in the open spellmaking or enchanting window, as the effect editor does; the numbers are kept
+-- within the editor's limits. Takes effect at the end of the frame. Only for player scripts. Raises an error saying
+-- why, if the effect can not be added.
+-- @function [parent=#ui] addMagicEffect
+-- @param #MagicEffectParams effect range is self by default, magnitudes and duration 1, area 0
+
+---
+-- Remove a chosen magic effect in the open spellmaking or enchanting window. Takes effect at the end of the frame.
+-- Only for player scripts.
+-- @function [parent=#ui] removeMagicEffect
+-- @param #number index The effect's index in `effects`
+
 return nil

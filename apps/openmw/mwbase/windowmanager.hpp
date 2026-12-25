@@ -2,6 +2,7 @@
 #define GAME_MWBASE_WINDOWMANAGER_H
 
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -59,6 +60,7 @@ namespace MWWorld
 
 namespace MWGui
 {
+    class InteractiveMessageBox;
     class Layout;
 
     class Console;
@@ -140,6 +142,14 @@ namespace MWBase
         virtual bool isPostProcessorHudVisible() const = 0;
         virtual bool isSettingsWindowVisible() const = 0;
         virtual bool isInteractiveMessageBoxActive() const = 0;
+
+        /// The question and buttons of the interactive message box waiting for an answer, if any.
+        virtual const MWGui::InteractiveMessageBox* getInteractiveMessageBox() const = 0;
+        /// Press a button of the interactive message box, as clicking it does.
+        virtual void pressInteractiveMessageButton(size_t index) = 0;
+        /// The latest messages shown to the player, oldest first, and how many were shown in all.
+        virtual const std::deque<std::string>& getRecentMessages() const = 0;
+        virtual std::uint64_t getMessageCount() const = 0;
 
         virtual void toggleVisible(MWGui::GuiWindow wnd) = 0;
 

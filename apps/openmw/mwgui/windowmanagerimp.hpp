@@ -169,6 +169,10 @@ namespace MWGui
         bool isPostProcessorHudVisible() const override;
         bool isSettingsWindowVisible() const override;
         bool isInteractiveMessageBoxActive() const override;
+        const MWGui::InteractiveMessageBox* getInteractiveMessageBox() const override;
+        void pressInteractiveMessageButton(size_t index) override;
+        const std::deque<std::string>& getRecentMessages() const override { return mRecentMessages; }
+        std::uint64_t getMessageCount() const override { return mMessageCount; }
 
         void toggleVisible(GuiWindow wnd) override;
 
@@ -460,6 +464,9 @@ namespace MWGui
         std::unique_ptr<ToolTips> mToolTips;
         StatsWindow* mStatsWindow;
         std::unique_ptr<MessageBoxManager> mMessageBoxManager;
+        std::deque<std::string> mRecentMessages;
+        std::uint64_t mMessageCount = 0;
+        void rememberMessage(std::string_view message);
         Console* mConsole;
         DialogueWindow* mDialogueWindow;
         std::unique_ptr<DragAndDrop> mDragAndDrop;

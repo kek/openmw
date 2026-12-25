@@ -101,6 +101,11 @@ namespace MWGui
 
         bool exit() override { return false; }
 
+        const std::string& getMessage() const { return mMessage; }
+        std::vector<std::string> getButtons() const;
+        /// Press a button, as clicking it does.
+        void pressButton(size_t index);
+
         bool mMarkedToDelete;
 
         bool onControllerButtonEvent(const SDL_ControllerButtonEvent& arg) override;
@@ -109,6 +114,7 @@ namespace MWGui
         void buttonActivated(MyGUI::Widget* widget);
 
         MessageBoxManager& mMessageBoxManager;
+        std::string mMessage;
         MyGUI::EditBox* mMessageWidget;
         MyGUI::Widget* mButtonsWidget;
         std::vector<MyGUI::Button*> mButtons;

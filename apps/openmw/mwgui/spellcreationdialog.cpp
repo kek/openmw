@@ -672,6 +672,21 @@ namespace MWGui
         MWBase::Environment::get().getWindowManager()->removeGuiMode(GM_SpellCreation);
     }
 
+    void SpellCreationDialog::buy()
+    {
+        onBuyButtonClicked(mBuyButton);
+    }
+
+    std::string SpellCreationDialog::getName() const
+    {
+        return mNameEdit->getCaption().asUTF8();
+    }
+
+    void SpellCreationDialog::setName(const std::string& name)
+    {
+        mNameEdit->setCaption(MyGUI::UString(name));
+    }
+
     void SpellCreationDialog::onAccept(MyGUI::EditBox* sender)
     {
         onBuyButtonClicked(sender);
@@ -696,6 +711,7 @@ namespace MWGui
     {
         if (mEffects.empty())
         {
+            mMagickaCostValue = mPriceValue = mSuccessChanceValue = 0;
             mMagickaCost->setCaption("0");
             mPriceLabel->setCaption("0");
             mSuccessChance->setCaption("0");
@@ -729,10 +745,13 @@ namespace MWGui
         price = MWBase::Environment::get().getMechanicsManager()->getBarterOffer(mPtr, price, true);
 
         mPriceLabel->setCaption(MyGUI::utility::toString(int(price)));
+        mMagickaCostValue = int(y);
+        mPriceValue = price;
 
         float chance = MWMechanics::calcSpellBaseSuccessChance(&mSpell, MWMechanics::getPlayer(), nullptr);
 
         int intChance = std::min(100, int(chance));
+        mSuccessChanceValue = intChance;
         mSuccessChance->setCaption(MyGUI::utility::toString(intChance));
     }
 
@@ -772,7 +791,7 @@ namespace MWGui
 
     EffectEditorBase::~EffectEditorBase() = default;
 
-    void EffectEditorBase::startEditing()
+    std::vector<const ESM::MagicEffect*> EffectEditorBase::getKnownEffects() const
     {
         // get the list of magic effects that are known to the player
 
@@ -810,6 +829,73 @@ namespace MWGui
         }
 
         std::sort(knownEffects.begin(), knownEffects.end(), sortMagicEffects);
+        return knownEffects;
+    }
+
+    void EffectEditorBase::checkEffect(ESM::ENAMstruct& effect) const
+    {
+        if (mEffects.size() >= 8)
+            throw std::runtime_error("There can be at most 8 effects");
+        const std::vector<const ESM::MagicEffect*> known = getKnownEffects();
+        auto found = std::find_if(known.begin(), known.end(),
+            [&](const ESM::MagicEffect* magicEffect) { return magicEffect->mId == effect.mEffectID; });
+        if (found == known.end())
+            throw std::runtime_error("The player does not know that effect, or it can not be used here");
+        const ESM::MagicEffect& magicEffect = **found;
+        const int flags = magicEffect.mData.mFlags;
+
+        const bool allowSelf = (flags & ESM::MagicEffect::CastSelf) != 0 || mConstantEffect;
+        const bool allowTouch = (flags & ESM::MagicEffect::CastTouch) && !mConstantEffect;
+        const bool allowTarget = (flags & ESM::MagicEffect::CastTarget) && !mConstantEffect;
+        if ((effect.mRange == ESM::RT_Self && !allowSelf) || (effect.mRange == ESM::RT_Touch && !allowTouch)
+            || (effect.mRange == ESM::RT_Target && !allowTarget) || effect.mRange < ESM::RT_Self
+            || effect.mRange > ESM::RT_Target)
+            throw std::runtime_error("That effect can not have that range here");
+
+        if (flags & ESM::MagicEffect::TargetSkill)
+        {
+            if (effect.mSkill.empty()
+                || !MWBase::Environment::get().getESMStore()->get<ESM::Skill>().search(effect.mSkill))
+                throw std::runtime_error("That effect needs a skill");
+        }
+        else
+            effect.mSkill = ESM::RefId();
+        if (flags & ESM::MagicEffect::TargetAttribute)
+        {
+            if (effect.mAttribute.empty()
+                || !MWBase::Environment::get().getESMStore()->get<ESM::Attribute>().search(effect.mAttribute))
+                throw std::runtime_error("That effect needs an attribute");
+        }
+        else
+            effect.mAttribute = ESM::RefId();
+
+        for (const ESM::ENAMstruct& existing : mEffects)
+            if (existing.mEffectID == effect.mEffectID && existing.mSkill == effect.mSkill
+                && existing.mAttribute == effect.mAttribute)
+                throw std::runtime_error("That effect is there already");
+
+        // The limits of the effect editor's sliders.
+        effect.mMagnMin = std::clamp(effect.mMagnMin, 1, 100);
+        effect.mMagnMax = std::clamp(effect.mMagnMax, effect.mMagnMin, 100);
+        effect.mDuration = std::clamp(effect.mDuration, 1, 1440);
+        effect.mArea = effect.mRange == ESM::RT_Self ? 0 : std::clamp(effect.mArea, 0, 50);
+        if (flags & ESM::MagicEffect::NoMagnitude)
+            effect.mMagnMin = effect.mMagnMax = 1;
+        if ((flags & ESM::MagicEffect::NoDuration) || mConstantEffect)
+            effect.mDuration = 1;
+    }
+
+    void EffectEditorBase::removeEffect(size_t index)
+    {
+        if (index >= mEffects.size())
+            throw std::runtime_error("There is no such effect");
+        mEffects.erase(mEffects.begin() + index);
+        updateEffectsView();
+    }
+
+    void EffectEditorBase::startEditing()
+    {
+        const std::vector<const ESM::MagicEffect*> knownEffects = getKnownEffects();
 
         mAvailableEffectsList->clear();
 

@@ -38,13 +38,22 @@
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
 #include "../mwbase/world.hpp"
+#include "../mwgui/alchemywindow.hpp"
 #include "../mwgui/container.hpp"
 #include "../mwgui/dialogue.hpp"
+#include "../mwgui/enchantingdialog.hpp"
 #include "../mwgui/inventorywindow.hpp"
+#include "../mwgui/levelupdialog.hpp"
+#include "../mwgui/messagebox.hpp"
 #include "../mwgui/mode.hpp"
 #include "../mwgui/serviceoffers.hpp"
+#include "../mwgui/spellcreationdialog.hpp"
 #include "../mwgui/tradewindow.hpp"
+#include "../mwgui/waitdialog.hpp"
+#include "../mwmechanics/actorutil.hpp"
+#include "../mwmechanics/npcstats.hpp"
 #include "../mwworld/class.hpp"
+#include "../mwworld/esmstore.hpp"
 #include "../mwworld/inventorystore.hpp"
 #include "../mwworld/worldmodel.hpp"
 
@@ -403,6 +412,475 @@ namespace MWLua
                           },
                           "Put in container");
                   };
+        }
+
+        template <class T>
+        T* getModeWindow(MWGui::GuiMode mode)
+        {
+            MWBase::WindowManager* windowManager = MWBase::Environment::get().getWindowManager();
+            if (!windowManager->containsMode(mode))
+                return nullptr;
+            for (MWGui::WindowBase* window : windowManager->getGuiModeWindows(mode))
+                if (auto* found = dynamic_cast<T*>(window))
+                    return found;
+            return nullptr;
+        }
+
+        template <class T>
+        T& requireModeWindow(MWGui::GuiMode mode, std::string_view what)
+        {
+            T* window = getModeWindow<T>(mode);
+            if (window == nullptr)
+                throw std::runtime_error(std::format("The {} window is not open", what));
+            return *window;
+        }
+
+        template <class T>
+        void addModeWindowAction(
+            LuaManager* luaManager, MWGui::GuiMode mode, std::function<void(T&)> fn, std::string_view name)
+        {
+            luaManager->addAction(
+                [mode, fn = std::move(fn)] {
+                    if (T* window = getModeWindow<T>(mode))
+                        fn(*window);
+                },
+                name);
+        }
+
+        MWWorld::Ptr requirePlayerItem(const LObject& item)
+        {
+            MWWorld::Ptr ptr = item.ptr();
+            MWWorld::Ptr player = MWMechanics::getPlayer();
+            if (ptr.getContainerStore() != &player.getClass().getContainerStore(player))
+                throw std::runtime_error("The item is not in the player's inventory");
+            return ptr;
+        }
+
+        std::string_view rangeName(int range)
+        {
+            switch (range)
+            {
+                case ESM::RT_Self:
+                    return "self";
+                case ESM::RT_Touch:
+                    return "touch";
+                default:
+                    return "target";
+            }
+        }
+
+        sol::table effectParams(sol::state_view& lua, const std::vector<ESM::ENAMstruct>& effects)
+        {
+            sol::table result(lua, sol::create);
+            for (const ESM::ENAMstruct& effect : effects)
+            {
+                sol::table entry(lua, sol::create);
+                entry["id"] = effect.mEffectID.serializeText();
+                if (!effect.mSkill.empty())
+                    entry["affectedSkill"] = effect.mSkill.serializeText();
+                if (!effect.mAttribute.empty())
+                    entry["affectedAttribute"] = effect.mAttribute.serializeText();
+                entry["range"] = rangeName(effect.mRange);
+                entry["area"] = effect.mArea;
+                entry["duration"] = effect.mDuration;
+                entry["magnitudeMin"] = effect.mMagnMin;
+                entry["magnitudeMax"] = effect.mMagnMax;
+                result.add(LuaUtil::makeReadOnly(entry));
+            }
+            return LuaUtil::makeReadOnly(result);
+        }
+
+        sol::table knownEffects(sol::state_view& lua, const MWGui::EffectEditorBase& editor)
+        {
+            sol::table result(lua, sol::create);
+            for (const ESM::MagicEffect* effect : editor.getKnownEffects())
+                result.add(effect->mId.serializeText());
+            return LuaUtil::makeReadOnly(result);
+        }
+
+        MWGui::EffectEditorBase* getEffectEditor()
+        {
+            if (auto* spellmaking = getModeWindow<MWGui::SpellCreationDialog>(MWGui::GM_SpellCreation))
+                return spellmaking;
+            if (auto* enchanting = getModeWindow<MWGui::EnchantingDialog>(MWGui::GM_Enchanting))
+                return enchanting;
+            return nullptr;
+        }
+
+        ESM::ENAMstruct effectFromTable(const sol::table& params)
+        {
+            ESM::ENAMstruct effect;
+            effect.mEffectID = ESM::RefId::deserializeText(params.get<std::string_view>("id"));
+            if (auto skill = params.get<sol::optional<std::string_view>>("affectedSkill"))
+                effect.mSkill = ESM::RefId::deserializeText(*skill);
+            if (auto attribute = params.get<sol::optional<std::string_view>>("affectedAttribute"))
+                effect.mAttribute = ESM::RefId::deserializeText(*attribute);
+            std::string_view range = params.get_or<std::string_view>("range", "self");
+            if (range == "self")
+                effect.mRange = ESM::RT_Self;
+            else if (range == "touch")
+                effect.mRange = ESM::RT_Touch;
+            else if (range == "target")
+                effect.mRange = ESM::RT_Target;
+            else
+                throw std::runtime_error("range must be self, touch or target");
+            effect.mArea = params.get_or("area", 0);
+            effect.mDuration = params.get_or("duration", 1);
+            effect.mMagnMin = params.get_or("magnitudeMin", 1);
+            effect.mMagnMax = params.get_or("magnitudeMax", effect.mMagnMin);
+            return effect;
+        }
+
+        void addRestApi(sol::table& api, const Context& context)
+        {
+            api["getRest"] = [](sol::this_state thisState) -> sol::object {
+                const auto* wait = getModeWindow<MWGui::WaitDialog>(MWGui::GM_Rest);
+                if (wait == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                result["canSleep"] = wait->getCanSleep();
+                result["isWaiting"] = wait->isWaiting();
+                result["hoursToHeal"] = MWBase::Environment::get().getMechanicsManager()->getHoursToRest();
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["rest"] = [luaManager = context.mLuaManager](int hours) {
+                const auto& wait = requireModeWindow<MWGui::WaitDialog>(MWGui::GM_Rest, "rest");
+                if (wait.isWaiting())
+                    throw std::runtime_error("Already resting");
+                addModeWindowAction<MWGui::WaitDialog>(
+                    luaManager, MWGui::GM_Rest, [hours](MWGui::WaitDialog& window) { window.rest(hours); }, "Rest");
+            };
+
+            api["getLevelUp"] = [](sol::this_state thisState) -> sol::object {
+                const auto* levelUp = getModeWindow<MWGui::LevelupDialog>(MWGui::GM_Levelup);
+                if (levelUp == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                MWWorld::Ptr player = MWMechanics::getPlayer();
+                const MWMechanics::NpcStats& stats = player.getClass().getNpcStats(player);
+                sol::table result(lua, sol::create);
+                result["count"] = levelUp->getCoinCount();
+                sol::table attributes(lua, sol::create);
+                for (const ESM::Attribute& attribute : MWBase::Environment::get().getESMStore()->get<ESM::Attribute>())
+                {
+                    sol::table entry(lua, sol::create);
+                    entry["id"] = attribute.mId.serializeText();
+                    entry["base"] = stats.getAttribute(attribute.mId).getBase();
+                    entry["multiplier"] = stats.getLevelupAttributeMultiplier(attribute.mId);
+                    attributes.add(LuaUtil::makeReadOnly(entry));
+                }
+                result["attributes"] = LuaUtil::makeReadOnly(attributes);
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["levelUp"] = [luaManager = context.mLuaManager](const sol::table& ids) {
+                const auto& levelUp = requireModeWindow<MWGui::LevelupDialog>(MWGui::GM_Levelup, "level up");
+                std::vector<ESM::RefId> attributes;
+                const auto& store = MWBase::Environment::get().getESMStore()->get<ESM::Attribute>();
+                for (size_t i = 1; i <= ids.size(); ++i)
+                {
+                    ESM::RefId id = ESM::RefId::deserializeText(ids.get<std::string_view>(i));
+                    if (store.search(id) == nullptr)
+                        throw std::runtime_error(std::format("No attribute {}", id.toDebugString()));
+                    if (std::find(attributes.begin(), attributes.end(), id) != attributes.end())
+                        throw std::runtime_error("Each attribute can be chosen once");
+                    attributes.push_back(id);
+                }
+                if (attributes.size() != levelUp.getCoinCount())
+                    throw std::runtime_error(std::format("Choose {} attributes", levelUp.getCoinCount()));
+                addModeWindowAction<MWGui::LevelupDialog>(
+                    luaManager, MWGui::GM_Levelup,
+                    [attributes = std::move(attributes)](MWGui::LevelupDialog& window) { window.levelUp(attributes); },
+                    "Level up");
+            };
+
+            api["persuade"] = [luaManager = context.mLuaManager](std::string_view kind) {
+                static const std::unordered_map<std::string_view,
+                    std::pair<MWBase::MechanicsManager::PersuasionType, int>>
+                    kinds{
+                        { "admire", { MWBase::MechanicsManager::PT_Admire, 0 } },
+                        { "intimidate", { MWBase::MechanicsManager::PT_Intimidate, 0 } },
+                        { "taunt", { MWBase::MechanicsManager::PT_Taunt, 0 } },
+                        { "bribe10", { MWBase::MechanicsManager::PT_Bribe10, 10 } },
+                        { "bribe100", { MWBase::MechanicsManager::PT_Bribe100, 100 } },
+                        { "bribe1000", { MWBase::MechanicsManager::PT_Bribe1000, 1000 } },
+                    };
+                auto found = kinds.find(kind);
+                if (found == kinds.end())
+                    throw std::runtime_error("Persuasion is admire, intimidate, taunt, bribe10, bribe100 or bribe1000");
+                const MWGui::DialogueWindow& dialogue = requireDialogueWindow();
+                const std::string persuasion = MWBase::Environment::get()
+                                                   .getESMStore()
+                                                   ->get<ESM::GameSetting>()
+                                                   .find("sPersuasion")
+                                                   ->mValue.getString();
+                const std::vector<std::string> services = dialogue.getServices();
+                if (std::find(services.begin(), services.end(), persuasion) == services.end())
+                    throw std::runtime_error("This actor can not be persuaded");
+                if (!dialogue.getChoices().empty())
+                    throw std::runtime_error("Answer the question first, with selectDialogueChoice");
+                MWWorld::Ptr player = MWMechanics::getPlayer();
+                if (player.getClass().getContainerStore(player).count(MWWorld::ContainerStore::sGoldId)
+                    < found->second.second)
+                    throw std::runtime_error("Not enough gold");
+                addDialogueAction(
+                    luaManager,
+                    [type = found->second.first](
+                        MWGui::DialogueWindow& window) { window.getPersuasionDialog().persuade(type); },
+                    "Persuade");
+            };
+
+            api["getMessages"] = [](sol::this_state thisState) {
+                sol::state_view lua(thisState);
+                MWBase::WindowManager* windowManager = MWBase::Environment::get().getWindowManager();
+                sol::table result(lua, sol::create);
+                result["total"] = windowManager->getMessageCount();
+                sol::table messages(lua, sol::create);
+                for (const std::string& message : windowManager->getRecentMessages())
+                    messages.add(message);
+                result["messages"] = LuaUtil::makeReadOnly(messages);
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["getInteractiveMessage"] = [](sol::this_state thisState) -> sol::object {
+                const MWGui::InteractiveMessageBox* box
+                    = MWBase::Environment::get().getWindowManager()->getInteractiveMessageBox();
+                if (box == nullptr || box->mMarkedToDelete)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                result["text"] = box->getMessage();
+                sol::table buttons(lua, sol::create);
+                for (const std::string& button : box->getButtons())
+                    buttons.add(button);
+                result["buttons"] = LuaUtil::makeReadOnly(buttons);
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["pressMessageButton"] = [luaManager = context.mLuaManager](size_t index) {
+                const MWGui::InteractiveMessageBox* box
+                    = MWBase::Environment::get().getWindowManager()->getInteractiveMessageBox();
+                if (box == nullptr || box->mMarkedToDelete)
+                    throw std::runtime_error("No message is waiting for an answer");
+                if (index < 1 || index > box->getButtons().size())
+                    throw std::runtime_error("No such button");
+                luaManager->addAction(
+                    [index] {
+                        MWBase::Environment::get().getWindowManager()->pressInteractiveMessageButton(index - 1);
+                    },
+                    "Press message button");
+            };
+        }
+
+        void addCraftingApi(sol::table& api, const Context& context)
+        {
+            api["getAlchemy"] = [](sol::this_state thisState) -> sol::object {
+                const auto* window = getModeWindow<MWGui::AlchemyWindow>(MWGui::GM_Alchemy);
+                if (window == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                const MWMechanics::Alchemy& alchemy = window->getAlchemy();
+                sol::table result(lua, sol::create);
+                sol::table ingredients(lua, sol::create);
+                for (auto it = alchemy.beginIngredients(); it != alchemy.endIngredients(); ++it)
+                    if (!it->isEmpty())
+                        ingredients.add(itemObject(*it));
+                result["ingredients"] = LuaUtil::makeReadOnly(ingredients);
+                sol::table apparatus(lua, sol::create);
+                for (auto it = alchemy.beginTools(); it != alchemy.endTools(); ++it)
+                    if (!it->isEmpty())
+                        apparatus.add(itemObject(*it));
+                result["apparatus"] = LuaUtil::makeReadOnly(apparatus);
+                sol::table effects(lua, sol::create);
+                for (const MWMechanics::EffectKey& key : alchemy.listEffects())
+                {
+                    sol::table entry(lua, sol::create);
+                    entry["id"] = key.mId.serializeText();
+                    if (!key.mArg.empty())
+                        entry["affected"] = key.mArg.serializeText();
+                    effects.add(LuaUtil::makeReadOnly(entry));
+                }
+                result["effects"] = LuaUtil::makeReadOnly(effects);
+                result["name"] = window->getPotionName();
+                result["maxCount"] = alchemy.countPotionsToBrew();
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["addAlchemyIngredient"] = [luaManager = context.mLuaManager](const LObject& item) {
+                requireModeWindow<MWGui::AlchemyWindow>(MWGui::GM_Alchemy, "alchemy");
+                MWWorld::Ptr ptr = requirePlayerItem(item);
+                if (ptr.getType() != ESM::Ingredient::sRecordId)
+                    throw std::runtime_error("That is not an ingredient");
+                addModeWindowAction<MWGui::AlchemyWindow>(
+                    luaManager, MWGui::GM_Alchemy,
+                    [item](MWGui::AlchemyWindow& window) {
+                        MWWorld::Ptr ptr = item.ptrOrEmpty();
+                        if (!ptr.isEmpty())
+                            window.addIngredient(ptr);
+                    },
+                    "Add alchemy ingredient");
+            };
+            api["removeAlchemyIngredient"] = [luaManager = context.mLuaManager](size_t index) {
+                requireModeWindow<MWGui::AlchemyWindow>(MWGui::GM_Alchemy, "alchemy");
+                if (index < 1 || index > 4)
+                    throw std::runtime_error("There are 4 ingredient slots");
+                addModeWindowAction<MWGui::AlchemyWindow>(
+                    luaManager, MWGui::GM_Alchemy,
+                    [index](MWGui::AlchemyWindow& window) { window.removeIngredient(index - 1); },
+                    "Remove alchemy ingredient");
+            };
+            api["brewPotions"] = [luaManager = context.mLuaManager](std::string_view name, sol::optional<int> count) {
+                requireModeWindow<MWGui::AlchemyWindow>(MWGui::GM_Alchemy, "alchemy");
+                addModeWindowAction<MWGui::AlchemyWindow>(
+                    luaManager, MWGui::GM_Alchemy,
+                    [name = std::string(name), count = count.value_or(1)](
+                        MWGui::AlchemyWindow& window) { window.brew(name, count); },
+                    "Brew potions");
+            };
+
+            api["getSpellmaking"] = [](sol::this_state thisState) -> sol::object {
+                const auto* window = getModeWindow<MWGui::SpellCreationDialog>(MWGui::GM_SpellCreation);
+                if (window == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                result["actor"] = LObject(window->getActor());
+                result["name"] = window->getName();
+                result["knownEffects"] = knownEffects(lua, *window);
+                result["effects"] = effectParams(lua, window->getEffects());
+                result["magickaCost"] = window->getMagickaCost();
+                result["price"] = window->getPrice();
+                result["successChance"] = window->getSuccessChance();
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["buySpell"] = [luaManager = context.mLuaManager](std::string_view name) {
+                requireModeWindow<MWGui::SpellCreationDialog>(MWGui::GM_SpellCreation, "spellmaking");
+                addModeWindowAction<MWGui::SpellCreationDialog>(
+                    luaManager, MWGui::GM_SpellCreation,
+                    [name = std::string(name)](MWGui::SpellCreationDialog& window) {
+                        window.setName(name);
+                        window.buy();
+                    },
+                    "Buy spell");
+            };
+
+            api["getEnchanting"] = [](sol::this_state thisState) -> sol::object {
+                const auto* window = getModeWindow<MWGui::EnchantingDialog>(MWGui::GM_Enchanting);
+                if (window == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                const MWMechanics::Enchanting& enchanting = window->getEnchanting();
+                sol::table result(lua, sol::create);
+                MWWorld::Ptr enchanter = window->getEnchanter();
+                if (!enchanter.isEmpty() && enchanter != MWMechanics::getPlayer() && enchanter.getClass().isActor())
+                    result["enchanter"] = LObject(enchanter);
+                if (!enchanting.getOldItem().isEmpty())
+                    result["item"] = itemObject(enchanting.getOldItem());
+                if (!enchanting.getGem().isEmpty())
+                    result["soulGem"] = itemObject(enchanting.getGem());
+                result["name"] = window->getName();
+                switch (enchanting.getCastStyle())
+                {
+                    case ESM::Enchantment::CastOnce:
+                        result["type"] = "castOnce";
+                        break;
+                    case ESM::Enchantment::WhenStrikes:
+                        result["type"] = "castOnStrike";
+                        break;
+                    case ESM::Enchantment::WhenUsed:
+                        result["type"] = "castOnUse";
+                        break;
+                    case ESM::Enchantment::ConstantEffect:
+                        result["type"] = "constantEffect";
+                        break;
+                }
+                result["knownEffects"] = knownEffects(lua, *window);
+                result["effects"] = effectParams(lua, window->getEffects());
+                result["points"] = static_cast<int>(enchanting.getEnchantPoints(false));
+                result["maxPoints"] = enchanting.getMaxEnchantValue();
+                result["castCost"] = enchanting.getEffectiveCastCost();
+                result["charge"] = enchanting.getGemCharge();
+                result["successChance"] = std::clamp(enchanting.getEnchantChance(), 0, 100);
+                result["price"] = enchanting.getEnchantPrice();
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["chooseEnchantingItem"] = [luaManager = context.mLuaManager](const LObject& item) {
+                requireModeWindow<MWGui::EnchantingDialog>(MWGui::GM_Enchanting, "enchanting");
+                MWWorld::Ptr ptr = requirePlayerItem(item);
+                const auto type = ptr.getType();
+                if (!ptr.getClass().getEnchantment(ptr).empty()
+                    || (type != ESM::Armor::sRecordId && type != ESM::Clothing::sRecordId
+                        && type != ESM::Weapon::sRecordId && type != ESM::Book::sRecordId)
+                    || (type == ESM::Book::sRecordId && !ptr.get<ESM::Book>()->mBase->mData.mIsScroll))
+                    throw std::runtime_error("That item can not be enchanted");
+                addModeWindowAction<MWGui::EnchantingDialog>(
+                    luaManager, MWGui::GM_Enchanting,
+                    [item](MWGui::EnchantingDialog& window) {
+                        MWWorld::Ptr ptr = item.ptrOrEmpty();
+                        if (!ptr.isEmpty())
+                            window.chooseItem(ptr);
+                    },
+                    "Choose enchanting item");
+            };
+            api["chooseSoulGem"] = [luaManager = context.mLuaManager](const LObject& item) {
+                requireModeWindow<MWGui::EnchantingDialog>(MWGui::GM_Enchanting, "enchanting");
+                MWWorld::Ptr ptr = requirePlayerItem(item);
+                if (ptr.getType() != ESM::Miscellaneous::sRecordId || ptr.getCellRef().getSoul().empty())
+                    throw std::runtime_error("That is not a filled soul gem");
+                addModeWindowAction<MWGui::EnchantingDialog>(
+                    luaManager, MWGui::GM_Enchanting,
+                    [item](MWGui::EnchantingDialog& window) {
+                        MWWorld::Ptr ptr = item.ptrOrEmpty();
+                        if (!ptr.isEmpty())
+                            window.chooseSoulGem(ptr);
+                    },
+                    "Choose soul gem");
+            };
+            api["nextEnchantmentType"] = [luaManager = context.mLuaManager]() {
+                requireModeWindow<MWGui::EnchantingDialog>(MWGui::GM_Enchanting, "enchanting");
+                addModeWindowAction<MWGui::EnchantingDialog>(
+                    luaManager, MWGui::GM_Enchanting, [](MWGui::EnchantingDialog& window) { window.nextCastStyle(); },
+                    "Next enchantment type");
+            };
+            api["enchant"] = [luaManager = context.mLuaManager](std::string_view name) {
+                requireModeWindow<MWGui::EnchantingDialog>(MWGui::GM_Enchanting, "enchanting");
+                addModeWindowAction<MWGui::EnchantingDialog>(
+                    luaManager, MWGui::GM_Enchanting,
+                    [name = std::string(name)](MWGui::EnchantingDialog& window) {
+                        if (!name.empty())
+                            window.setName(name);
+                        window.buy();
+                    },
+                    "Enchant");
+            };
+
+            api["addMagicEffect"] = [luaManager = context.mLuaManager](const sol::table& params) {
+                if (getEffectEditor() == nullptr)
+                    throw std::runtime_error("Neither the spellmaking nor the enchanting window is open");
+                ESM::ENAMstruct effect = effectFromTable(params);
+                getEffectEditor()->checkEffect(effect);
+                luaManager->addAction(
+                    [effect] {
+                        if (MWGui::EffectEditorBase* editor = getEffectEditor())
+                        {
+                            ESM::ENAMstruct checked = effect;
+                            editor->checkEffect(checked);
+                            editor->addEffect(checked);
+                        }
+                    },
+                    "Add magic effect");
+            };
+            api["removeMagicEffect"] = [luaManager = context.mLuaManager](size_t index) {
+                MWGui::EffectEditorBase* editor = getEffectEditor();
+                if (editor == nullptr)
+                    throw std::runtime_error("Neither the spellmaking nor the enchanting window is open");
+                if (index < 1 || index > editor->getEffects().size())
+                    throw std::runtime_error("No such effect");
+                luaManager->addAction(
+                    [index] {
+                        if (MWGui::EffectEditorBase* editor = getEffectEditor())
+                            if (index <= editor->getEffects().size())
+                                editor->removeEffect(index - 1);
+                    },
+                    "Remove magic effect");
+            };
         }
 
         void addDialogueApi(sol::table& api, const Context& context)
@@ -872,6 +1350,8 @@ namespace MWLua
             addDialogueApi(api, context);
             addServiceApi(api, context);
             addContainerApi(api, context);
+            addRestApi(api, context);
+            addCraftingApi(api, context);
         }
 
         return api;

@@ -35,6 +35,18 @@ namespace MWGui
 
         std::string_view getWindowIdForLua() const override { return "EnchantingDialog"; }
 
+        const MWMechanics::Enchanting& getEnchanting() const { return mEnchanting; }
+        const MWWorld::Ptr& getEnchanter() const { return mPtr; }
+        std::string getName() const;
+        void setName(const std::string& name);
+        /// Choose the item to enchant, or the soul gem, as picking them in the item lists does.
+        void chooseItem(const MWWorld::Ptr& item);
+        void chooseSoulGem(const MWWorld::Ptr& gem);
+        /// Switch to the next kind of enchantment the item allows, as the type button does.
+        void nextCastStyle();
+        /// Enchant, as the Buy (or Create) button does.
+        void buy();
+
     protected:
         void onReferenceUnavailable() override;
         void notifyEffectsChanged() override;

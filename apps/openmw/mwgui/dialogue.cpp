@@ -123,6 +123,11 @@ namespace MWGui
         else /*if (sender == mBribe1000Button)*/
             type = MWBase::MechanicsManager::PT_Bribe1000;
 
+        persuade(type);
+    }
+
+    void PersuasionDialog::persuade(MWBase::MechanicsManager::PersuasionType type)
+    {
         MWBase::Environment::get().getDialogueManager()->persuade(type, mCallback.get());
         mCallback->updateTopics();
 

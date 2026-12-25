@@ -129,6 +129,7 @@ namespace MWGui
 
     void WaitDialog::clear()
     {
+        mPendingRest.reset();
         mSleeping = false;
         mHours = 1;
         mManualHours = 1;
@@ -177,6 +178,12 @@ namespace MWGui
     void WaitDialog::onWaitButtonClicked(MyGUI::Widget* /*sender*/)
     {
         startWaiting(mManualHours);
+    }
+
+    void WaitDialog::rest(int hours)
+    {
+        if (!mTimeAdvancer.isRunning())
+            mPendingRest = hours;
     }
 
     void WaitDialog::startWaiting(int hoursToWait)
@@ -297,6 +304,7 @@ namespace MWGui
             canRest ? "#{sRestMenu3}" : (werewolf ? "#{sWerewolfRestMessage}" : "#{sRestIllegal}"));
 
         mSleeping = canRest;
+        mCanSleep = canRest;
 
         Gui::Box* box = dynamic_cast<Gui::Box*>(mMainWidget);
         if (box == nullptr)
@@ -307,6 +315,16 @@ namespace MWGui
 
     void WaitDialog::onFrame(float dt)
     {
+        if (mPendingRest)
+        {
+            const int hours = *mPendingRest;
+            mPendingRest.reset();
+            if (hours <= 0)
+                onUntilHealedButtonClicked(mUntilHealedButton);
+            else
+                startWaiting(std::min(hours, 24));
+        }
+
         mTimeAdvancer.onFrame(dt);
 
         if (mFadeTimeRemaining <= 0)

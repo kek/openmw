@@ -786,9 +786,33 @@ namespace MWGui
         popGuiMode();
     }
 
+    void WindowManager::rememberMessage(std::string_view message)
+    {
+        constexpr size_t maxRecentMessages = 50;
+        mRecentMessages.push_back(MyGUI::LanguageManager::getInstance().replaceTags(MyGUI::UString(message)).asUTF8());
+        if (mRecentMessages.size() > maxRecentMessages)
+            mRecentMessages.pop_front();
+        ++mMessageCount;
+    }
+
+    const MWGui::InteractiveMessageBox* WindowManager::getInteractiveMessageBox() const
+    {
+        if (!mMessageBoxManager || !mMessageBoxManager->isInteractiveMessageBox())
+            return nullptr;
+        return mMessageBoxManager->getInteractiveMessageBox();
+    }
+
+    void WindowManager::pressInteractiveMessageButton(size_t index)
+    {
+        if (!mMessageBoxManager || !mMessageBoxManager->isInteractiveMessageBox())
+            return;
+        const_cast<InteractiveMessageBox*>(mMessageBoxManager->getInteractiveMessageBox())->pressButton(index);
+    }
+
     void WindowManager::interactiveMessageBox(
         std::string_view message, const std::vector<std::string>& buttons, bool block, int defaultFocus)
     {
+        rememberMessage(message);
         mMessageBoxManager->createInteractiveMessageBox(message, buttons, block, defaultFocus);
         updateVisible();
 
@@ -820,6 +844,7 @@ namespace MWGui
 
     void WindowManager::messageBox(std::string_view message, enum MWGui::ShowInDialogueMode showInDialogueMode)
     {
+        rememberMessage(message);
         if (getMode() == GM_Dialogue && showInDialogueMode != MWGui::ShowInDialogueMode_Never)
         {
             MyGUI::UString text = MyGUI::LanguageManager::getInstance().replaceTags(MyGUI::UString(message));

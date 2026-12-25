@@ -17,6 +17,11 @@ namespace MWGui
 
         std::string_view getWindowIdForLua() const override { return "LevelUpDialog"; }
 
+        /// How many attributes the player may raise.
+        unsigned int getCoinCount() const { return mCoinCount; }
+        /// Raise these attributes and level up, as choosing them and pressing OK does.
+        void levelUp(const std::vector<ESM::RefId>& attributes);
+
     private:
         struct Widgets
         {

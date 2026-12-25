@@ -6,6 +6,8 @@
 #include "referenceinterface.hpp"
 #include "windowbase.hpp"
 
+#include "../mwbase/mechanicsmanager.hpp"
+
 #include "bookpage.hpp"
 
 #include "../mwbase/dialoguemanager.hpp"
@@ -48,6 +50,9 @@ namespace MWGui
         void onOpen() override;
 
         MyGUI::Widget* getDefaultKeyFocus() override;
+
+        /// Persuade the actor as the matching button does.
+        void persuade(MWBase::MechanicsManager::PersuasionType type);
 
     protected:
         bool onControllerButtonEvent(const SDL_ControllerButtonEvent& arg) override;
@@ -115,7 +120,8 @@ namespace MWGui
     {
         virtual ~DialogueText() = default;
         virtual void write(std::shared_ptr<BookTypesetter> typesetter, const MWDialogue::KeywordSearch& keywordSearch,
-            std::unordered_map<std::string, std::unique_ptr<Link>>& topicLinks) const = 0;
+            std::unordered_map<std::string, std::unique_ptr<Link>>& topicLinks) const
+            = 0;
         virtual std::string_view getTitle() const { return {}; }
         std::string mText;
     };
@@ -140,6 +146,8 @@ namespace MWGui
     class DialogueWindow : public WindowBase, public ReferenceInterface
     {
     public:
+        PersuasionDialog& getPersuasionDialog() { return mPersuasionDialog; }
+
         DialogueWindow();
 
         void onTradeComplete();

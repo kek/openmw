@@ -40,8 +40,8 @@ namespace MWMechanics
         void setEnchanter(const MWWorld::Ptr& enchanter);
         void setSelfEnchanting(bool selfEnchanting);
         void setOldItem(const MWWorld::Ptr& oldItem);
-        MWWorld::Ptr getOldItem() { return mOldItemPtr; }
-        MWWorld::Ptr getGem() { return mSoulGemPtr; }
+        MWWorld::Ptr getOldItem() const { return mOldItemPtr; }
+        MWWorld::Ptr getGem() const { return mSoulGemPtr; }
         void setNewItemName(const std::string& s);
         void setEffect(const ESM::EffectList& effectList);
         void setSoulGem(const MWWorld::Ptr& soulGem);

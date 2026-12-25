@@ -125,6 +125,34 @@ namespace MWGui
         createPotions(count);
     }
 
+    std::string AlchemyWindow::getPotionName() const
+    {
+        return mNameEdit->getCaption().asUTF8();
+    }
+
+    void AlchemyWindow::addIngredient(const MWWorld::Ptr& ingredient)
+    {
+        if (mAlchemy->addIngredient(ingredient) != -1)
+        {
+            update();
+            MWBase::Environment::get().getWindowManager()->playSound(ingredient.getClass().getUpSoundId(ingredient));
+        }
+    }
+
+    void AlchemyWindow::removeIngredient(size_t index)
+    {
+        if (index < mIngredients.size())
+            onIngredientSelected(mIngredients[index]);
+    }
+
+    void AlchemyWindow::brew(const std::string& name, int count)
+    {
+        if (!name.empty())
+            mNameEdit->setCaption(MyGUI::UString(name));
+        mAlchemy->setPotionName(mNameEdit->getCaption());
+        createPotions(std::clamp(count, 1, std::max(1, mAlchemy->countPotionsToBrew())));
+    }
+
     void AlchemyWindow::createPotions(int count)
     {
         MWMechanics::Alchemy::Result result = mAlchemy->create(mNameEdit->getCaption(), count);
@@ -307,7 +335,7 @@ namespace MWGui
 
         size_t index = 0;
         for (auto iter = mAlchemy->beginTools(); iter != mAlchemy->endTools() && index < mApparatus.size();
-             ++iter, ++index)
+            ++iter, ++index)
         {
             const auto& widget = mApparatus[index];
             widget->setItem(*iter);

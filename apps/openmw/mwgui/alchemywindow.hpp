@@ -33,6 +33,14 @@ namespace MWGui
 
         std::string_view getWindowIdForLua() const override { return "Alchemy"; }
 
+        const MWMechanics::Alchemy& getAlchemy() const { return *mAlchemy; }
+        std::string getPotionName() const;
+        /// Add an ingredient, or take one out, as clicking it does.
+        void addIngredient(const MWWorld::Ptr& ingredient);
+        void removeIngredient(size_t index);
+        /// Brew up to count potions with this name, as Create does.
+        void brew(const std::string& name, int count);
+
     private:
         static const float sCountChangeInitialPause; // in seconds
         static const float sCountChangeInterval; // in seconds

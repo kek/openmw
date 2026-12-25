@@ -220,9 +220,10 @@ namespace MWGui
     InteractiveMessageBox::InteractiveMessageBox(MessageBoxManager& parMessageBoxManager, const std::string& message,
         const std::vector<std::string>& buttons, bool immediate, size_t defaultFocus)
         : WindowModal(MWBase::Environment::get().getWindowManager()->isGuiMode()
-                ? "openmw_interactive_messagebox_notransp.layout"
-                : "openmw_interactive_messagebox.layout")
+                  ? "openmw_interactive_messagebox_notransp.layout"
+                  : "openmw_interactive_messagebox.layout")
         , mMessageBoxManager(parMessageBoxManager)
+        , mMessage(MyGUI::LanguageManager::getInstance().replaceTags(message).asUTF8())
         , mButtonPressed(-1)
         , mDefaultFocus(defaultFocus)
         , mImmediate(immediate)
@@ -420,6 +421,20 @@ namespace MWGui
     void InteractiveMessageBox::mousePressed(MyGUI::Widget* widget)
     {
         buttonActivated(widget);
+    }
+
+    std::vector<std::string> InteractiveMessageBox::getButtons() const
+    {
+        std::vector<std::string> result;
+        for (const MyGUI::Button* button : mButtons)
+            result.push_back(button->getCaption().asUTF8());
+        return result;
+    }
+
+    void InteractiveMessageBox::pressButton(size_t index)
+    {
+        if (!mMarkedToDelete && index < mButtons.size())
+            buttonActivated(mButtons[index]);
     }
 
     void InteractiveMessageBox::buttonActivated(MyGUI::Widget* widget)

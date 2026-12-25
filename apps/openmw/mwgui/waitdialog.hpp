@@ -1,6 +1,8 @@
 #ifndef MWGUI_WAIT_DIALOG_H
 #define MWGUI_WAIT_DIALOG_H
 
+#include <optional>
+
 #include "timeadvancer.hpp"
 #include "windowbase.hpp"
 #include <components/esm/refid.hpp>
@@ -44,6 +46,13 @@ namespace MWGui
 
         WindowBase* getProgressBar() { return &mProgressBar; }
 
+        /// Whether the player may sleep here, or only wait.
+        bool getCanSleep() const { return mCanSleep; }
+        bool isWaiting() const { return mTimeAdvancer.isRunning(); }
+        /// Rest or wait for some hours, or until healed when hours is 0, as the buttons do, on the next
+        /// frame: resting autosaves, and saving applies queued Lua actions.
+        void rest(int hours);
+
         std::string_view getWindowIdForLua() const override { return "WaitDialog"; }
 
         ControllerButtons* getControllerButtons() override;
@@ -59,6 +68,8 @@ namespace MWGui
 
         TimeAdvancer mTimeAdvancer;
         bool mSleeping;
+        bool mCanSleep = false;
+        std::optional<int> mPendingRest;
         int mHours;
         int mManualHours; // stores the hours to rest selected via slider
         float mFadeTimeRemaining;

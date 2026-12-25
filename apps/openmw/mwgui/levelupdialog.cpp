@@ -264,6 +264,13 @@ namespace MWGui
         }
     }
 
+    void LevelupDialog::levelUp(const std::vector<ESM::RefId>& attributes)
+    {
+        mSpentAttributes = attributes;
+        assignCoins();
+        onOkButtonClicked(mOkButton);
+    }
+
     void LevelupDialog::onAttributeClicked(MyGUI::Widget* sender)
     {
         auto attribute = *sender->getUserData<ESM::RefId>();

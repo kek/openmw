@@ -112,6 +112,17 @@ namespace MWGui
 
         void setConstantEffect(bool constant);
 
+        /// The effects the player knows and may use here.
+        std::vector<const ESM::MagicEffect*> getKnownEffects() const;
+        const std::vector<ESM::ENAMstruct>& getEffects() const { return mEffects; }
+        bool getConstantEffect() const { return mConstantEffect; }
+        /// Check an effect may be added, and bring its numbers within the editor's limits; throws
+        /// std::runtime_error saying why it can not be added.
+        void checkEffect(ESM::ENAMstruct& effect) const;
+        /// Add an effect as the effect editor does.
+        void addEffect(const ESM::ENAMstruct& effect) { onEffectAdded(effect); }
+        void removeEffect(size_t index);
+
     protected:
         Gui::MWList* mAvailableEffectsList;
         MyGUI::ScrollView* mUsedEffectsView;
@@ -172,6 +183,15 @@ namespace MWGui
 
         std::string_view getWindowIdForLua() const override { return "SpellCreationDialog"; }
 
+        const MWWorld::Ptr& getActor() const { return mPtr; }
+        std::string getName() const;
+        void setName(const std::string& name);
+        int getMagickaCost() const { return mMagickaCostValue; }
+        int getPrice() const { return mPriceValue; }
+        int getSuccessChance() const { return mSuccessChanceValue; }
+        /// Buy the spell, as the Buy button does.
+        void buy();
+
     protected:
         void onReferenceUnavailable() override;
 
@@ -191,6 +211,9 @@ namespace MWGui
         MyGUI::TextBox* mPlayerGold;
 
         ESM::Spell mSpell;
+        int mMagickaCostValue = 0;
+        int mPriceValue = 0;
+        int mSuccessChanceValue = 0;
     };
 
 }
