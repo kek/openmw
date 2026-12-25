@@ -277,6 +277,76 @@ namespace MWGui
         MWBase::Environment::get().getWindowManager()->removeGuiMode(GM_Container);
     }
 
+    std::vector<ItemStack> ContainerWindow::getItems() const
+    {
+        std::vector<ItemStack> result;
+        if (mModel == nullptr)
+            return result;
+        for (size_t i = 0; i < mModel->getItemCount(); ++i)
+            result.push_back(mModel->getItem(static_cast<ItemModel::ModelIndex>(i)));
+        return result;
+    }
+
+    bool ContainerWindow::takeItem(const MWWorld::Ptr& item, size_t count)
+    {
+        if (mModel == nullptr || mDragAndDrop->mIsOnDragAndDrop)
+            return false;
+        for (size_t i = 0; i < mModel->getItemCount(); ++i)
+        {
+            const ItemStack& stack = mModel->getItem(static_cast<ItemModel::ModelIndex>(i));
+            if (stack.mBase != item)
+                continue;
+            // As onItemSelected: conjured items can not be taken
+            if (stack.mFlags & ItemStack::Flag_Bound)
+            {
+                MWBase::Environment::get().getWindowManager()->messageBox("#{sContentsMessage1}");
+                return true;
+            }
+            // As onTakeAllButtonClicked: always into the player's inventory, after the checks for theft
+            const ItemStack taken = stack;
+            const size_t n = std::min(count, taken.mCount);
+            if (!mModel->onTakeItem(taken.mBase, static_cast<int>(n)))
+                return true;
+            InventoryWindow* inventory = MWBase::Environment::get().getWindowManager()->getInventoryWindow();
+            mModel->moveItem(taken, n, inventory->getModel());
+            mItemView->update();
+            inventory->updateItemView();
+            MWBase::Environment::get().getWindowManager()->playSound(taken.mBase.getClass().getUpSoundId(taken.mBase));
+            return true;
+        }
+        return false;
+    }
+
+    bool ContainerWindow::putItem(const MWWorld::Ptr& item, size_t count)
+    {
+        if (mModel == nullptr || mDragAndDrop->mIsOnDragAndDrop)
+            return false;
+        InventoryWindow* inventory = MWBase::Environment::get().getWindowManager()->getInventoryWindow();
+        ItemModel* playerModel = inventory->getModel();
+        for (size_t i = 0; i < playerModel->getItemCount(); ++i)
+        {
+            const ItemStack stack = playerModel->getItem(static_cast<ItemModel::ModelIndex>(i));
+            if (stack.mBase != item)
+                continue;
+            if (stack.mFlags & ItemStack::Flag_Bound)
+            {
+                MWBase::Environment::get().getWindowManager()->messageBox("#{sBarterDialog12}");
+                return false;
+            }
+            const size_t moved = std::min(count, stack.mCount);
+            // As dropItem: the container's model decides, for example a pickpocket victim refuses everything
+            if (!mModel->onDropItem(stack.mBase, static_cast<int>(moved)))
+                return false;
+            playerModel->moveItem(stack, moved, mModel);
+            mItemView->update();
+            inventory->updateItemView();
+            MWBase::Environment::get().getWindowManager()->playSound(
+                stack.mBase.getClass().getDownSoundId(stack.mBase));
+            return true;
+        }
+        return false;
+    }
+
     void ContainerWindow::onDisposeCorpseButtonClicked(MyGUI::Widget* /*sender*/)
     {
         if (mDragAndDrop == nullptr || !mDragAndDrop->mIsOnDragAndDrop)

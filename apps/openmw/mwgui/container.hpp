@@ -2,6 +2,9 @@
 #define MGUI_CONTAINER_H
 
 #include "itemmodel.hpp"
+#include <vector>
+
+#include "itemmodel.hpp"
 #include "referenceinterface.hpp"
 #include "windowbase.hpp"
 
@@ -51,6 +54,17 @@ namespace MWGui
 
         MWGui::ItemView* getItemView() { return mItemView; }
         ItemModel* getModel() { return mModel; }
+
+        // For Lua scripts: what a player sees in the window, and the clicks a player can make.
+        const MWWorld::Ptr& getContainer() const { return mPtr; }
+        /// Item stacks as the window shows them (when pickpocketing, only those the player noticed).
+        std::vector<ItemStack> getItems() const;
+        /// Take up to count of the item, as if clicked, with the same checks for theft. Returns false if not here.
+        bool takeItem(const MWWorld::Ptr& item, size_t count);
+        /// Take everything, as if Take All was clicked.
+        void takeAll() { onTakeAllButtonClicked(nullptr); }
+        /// Put up to count of one of the player's items in, as if moved there. Returns false if refused.
+        bool putItem(const MWWorld::Ptr& item, size_t count);
 
     private:
         Misc::NotNullPtr<DragAndDrop> mDragAndDrop;

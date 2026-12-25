@@ -37,10 +37,15 @@
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
+#include "../mwbase/world.hpp"
+#include "../mwgui/container.hpp"
 #include "../mwgui/dialogue.hpp"
+#include "../mwgui/inventorywindow.hpp"
 #include "../mwgui/mode.hpp"
 #include "../mwgui/serviceoffers.hpp"
 #include "../mwgui/tradewindow.hpp"
+#include "../mwworld/class.hpp"
+#include "../mwworld/inventorystore.hpp"
 #include "../mwworld/worldmodel.hpp"
 
 #include <format>
@@ -312,6 +317,92 @@ namespace MWLua
                     },
                     "Offer barter");
             };
+        }
+
+        MWGui::ContainerWindow* getContainerWindow()
+        {
+            MWBase::WindowManager* windowManager = MWBase::Environment::get().getWindowManager();
+            if (!windowManager->containsMode(MWGui::GM_Container))
+                return nullptr;
+            for (MWGui::WindowBase* window : windowManager->getGuiModeWindows(MWGui::GM_Container))
+            {
+                auto* container = dynamic_cast<MWGui::ContainerWindow*>(window);
+                if (container != nullptr && !container->getContainer().isEmpty())
+                    return container;
+            }
+            return nullptr;
+        }
+
+        MWGui::ContainerWindow& requireContainerWindow()
+        {
+            MWGui::ContainerWindow* container = getContainerWindow();
+            if (container == nullptr)
+                throw std::runtime_error("The container window is not open");
+            return *container;
+        }
+
+        void addContainerApi(sol::table& api, const Context& context)
+        {
+            api["getContainer"] = [](sol::this_state thisState) -> sol::object {
+                const MWGui::ContainerWindow* window = getContainerWindow();
+                if (window == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                result["container"] = LObject(window->getContainer());
+                sol::table items(lua, sol::create);
+                for (const MWGui::ItemStack& stack : window->getItems())
+                {
+                    sol::table entry(lua, sol::create);
+                    entry["item"] = itemObject(stack.mBase);
+                    entry["count"] = stack.mCount;
+                    items.add(LuaUtil::makeReadOnly(entry));
+                }
+                result["items"] = LuaUtil::makeReadOnly(items);
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["takeFromContainer"] = [luaManager = context.mLuaManager](
+                                           const LObject& item, sol::optional<size_t> count) {
+                const auto items = requireContainerWindow().getItems();
+                const MWWorld::Ptr ptr = item.ptr();
+                if (std::none_of(items.begin(), items.end(), [&](const MWGui::ItemStack& x) { return x.mBase == ptr; }))
+                    throw std::runtime_error("This item is not in the container");
+                const size_t n = count.value_or(1);
+                luaManager->addAction(
+                    [item, n] {
+                        MWGui::ContainerWindow* window = getContainerWindow();
+                        if (window != nullptr && !item.ptrOrEmpty().isEmpty())
+                            window->takeItem(item.ptrOrEmpty(), n);
+                    },
+                    "Take from container");
+            };
+            api["takeAllFromContainer"] = [luaManager = context.mLuaManager]() {
+                requireContainerWindow();
+                luaManager->addAction(
+                    [] {
+                        if (MWGui::ContainerWindow* window = getContainerWindow())
+                            window->takeAll();
+                    },
+                    "Take all from container");
+            };
+            api["putInContainer"]
+                = [luaManager = context.mLuaManager](const LObject& item, sol::optional<size_t> count) {
+                      requireContainerWindow();
+                      const MWWorld::Ptr ptr = item.ptr();
+                      const MWWorld::Ptr player = MWBase::Environment::get().getWorld()->getPlayerPtr();
+                      if (ptr.getContainerStore() != &player.getClass().getContainerStore(player))
+                          throw std::runtime_error("This item is not in the player's inventory");
+                      if (player.getClass().getInventoryStore(player).isEquipped(ptr))
+                          throw std::runtime_error("This item is equipped; unequip it first");
+                      const size_t n = count.value_or(1);
+                      luaManager->addAction(
+                          [item, n] {
+                              MWGui::ContainerWindow* window = getContainerWindow();
+                              if (window != nullptr && !item.ptrOrEmpty().isEmpty())
+                                  window->putItem(item.ptrOrEmpty(), n);
+                          },
+                          "Put in container");
+                  };
         }
 
         void addDialogueApi(sol::table& api, const Context& context)
@@ -780,6 +871,7 @@ namespace MWLua
         {
             addDialogueApi(api, context);
             addServiceApi(api, context);
+            addContainerApi(api, context);
         }
 
         return api;

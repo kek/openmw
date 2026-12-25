@@ -566,4 +566,41 @@
 -- @param #number balance Optional haggled balance, as @{#Barter}.balance: ask for more gold, or offer to pay less.
 -- The merchant may refuse it.
 
+---
+-- The open container window: a chest, a corpse, or a pickpocket victim.
+-- @type Container
+-- @field openmw.core#GameObject container
+-- @field #list<#ContainerItem> items Item stacks as the window shows them; when pickpocketing, only those the player noticed.
+
+---
+-- An item stack in a container.
+-- @type ContainerItem
+-- @field openmw.core#GameObject item
+-- @field #number count
+
+---
+-- The open container window, or nil. Only for player scripts.
+-- @function [parent=#ui] getContainer
+-- @return #Container
+
+---
+-- Take items from the open container, as if the player clicked them: taking owned items is a crime if seen, and
+-- pickpocketing can fail. Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if the container window is not open or the item is not in it.
+-- @function [parent=#ui] takeFromContainer
+-- @param openmw.core#GameObject item From @{#Container}.items
+-- @param #number count How many (1 by default; at most the stack)
+
+---
+-- Take everything from the open container and close it, as if the player clicked Take All.
+-- Takes effect at the end of the frame. Only for player scripts. Raises an error if the container window is not open.
+-- @function [parent=#ui] takeAllFromContainer
+
+---
+-- Put one of the player's items in the open container. Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if the container window is not open, or the item is not in the player's inventory or is equipped.
+-- @function [parent=#ui] putInContainer
+-- @param openmw.core#GameObject item
+-- @param #number count How many (1 by default; at most the stack)
+
 return nil
