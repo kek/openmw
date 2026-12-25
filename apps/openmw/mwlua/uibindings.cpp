@@ -38,6 +38,7 @@
 #include "../mwbase/windowmanager.hpp"
 #include "../mwgui/dialogue.hpp"
 #include "../mwgui/mode.hpp"
+#include "../mwgui/travelwindow.hpp"
 
 #include <format>
 
@@ -139,6 +140,20 @@ namespace MWLua
                 name);
         }
 
+        MWGui::TravelWindow* getTravelWindow()
+        {
+            MWBase::WindowManager* windowManager = MWBase::Environment::get().getWindowManager();
+            if (!windowManager->containsMode(MWGui::GM_Travel))
+                return nullptr;
+            for (MWGui::WindowBase* window : windowManager->getGuiModeWindows(MWGui::GM_Travel))
+            {
+                auto* travel = dynamic_cast<MWGui::TravelWindow*>(window);
+                if (travel != nullptr && !travel->getActor().isEmpty())
+                    return travel;
+            }
+            return nullptr;
+        }
+
         void addDialogueApi(sol::table& api, const Context& context)
         {
             api["getDialogue"] = [](sol::this_state thisState) -> sol::object {
@@ -210,6 +225,43 @@ namespace MWLua
                 addDialogueAction(
                     luaManager, [id](MWGui::DialogueWindow& window) { window.selectChoice(id); },
                     "Select dialogue choice");
+            };
+            api["getTravel"] = [](sol::this_state thisState) -> sol::object {
+                const MWGui::TravelWindow* travel = getTravelWindow();
+                if (travel == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                result["actor"] = LObject(travel->getActor());
+                sol::table destinations(lua, sol::create);
+                for (const MWGui::TravelWindow::Destination& destination : travel->getDestinations())
+                {
+                    sol::table entry(lua, sol::create);
+                    entry["name"] = destination.mName;
+                    entry["price"] = destination.mPrice;
+                    entry["affordable"] = destination.mAffordable;
+                    destinations.add(LuaUtil::makeReadOnly(entry));
+                }
+                result["destinations"] = LuaUtil::makeReadOnly(destinations);
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["selectTravelDestination"] = [luaManager = context.mLuaManager](std::string_view name) {
+                const MWGui::TravelWindow* travel = getTravelWindow();
+                if (travel == nullptr)
+                    throw std::runtime_error("The travel window is not open");
+                const auto destinations = travel->getDestinations();
+                auto found = std::find_if(destinations.begin(), destinations.end(),
+                    [name](const MWGui::TravelWindow::Destination& destination) { return destination.mName == name; });
+                if (found == destinations.end())
+                    throw std::runtime_error(std::format("'{}' is not an available destination", name));
+                if (!found->mAffordable)
+                    throw std::runtime_error(std::format("Not enough gold to travel to '{}'", name));
+                luaManager->addAction(
+                    [name = std::string(name)] {
+                        if (MWGui::TravelWindow* window = getTravelWindow())
+                            window->selectDestination(name);
+                    },
+                    "Select travel destination");
             };
             api["endDialogue"] = [luaManager = context.mLuaManager]() {
                 requireDialogueWindow();

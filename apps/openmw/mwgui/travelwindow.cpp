@@ -229,6 +229,31 @@ namespace MWGui
         MWBase::Environment::get().getWindowManager()->fadeScreenIn(1);
     }
 
+    std::vector<TravelWindow::Destination> TravelWindow::getDestinations() const
+    {
+        std::vector<Destination> result;
+        for (size_t i = 0; i < mDestinationsView->getChildCount(); ++i)
+        {
+            const MyGUI::Widget* button = mDestinationsView->getChildAt(i);
+            result.push_back({ std::string(button->getUserString("Destination")),
+                Misc::StringUtils::toNumeric<int>(button->getUserString("price"), 0), button->getEnabled() });
+        }
+        return result;
+    }
+
+    void TravelWindow::selectDestination(std::string_view name)
+    {
+        for (size_t i = 0; i < mDestinationsView->getChildCount(); ++i)
+        {
+            MyGUI::Widget* button = mDestinationsView->getChildAt(i);
+            if (button->getEnabled() && button->getUserString("Destination") == name)
+            {
+                onTravelButtonClick(button);
+                return;
+            }
+        }
+    }
+
     void TravelWindow::onCancelButtonClicked(MyGUI::Widget* /*sender*/)
     {
         MWBase::Environment::get().getWindowManager()->removeGuiMode(GM_Travel);

@@ -489,4 +489,29 @@
 -- Takes effect at the end of the frame. Only for player scripts. Raises an error if no conversation is open.
 -- @function [parent=#ui] endDialogue
 
+---
+-- The offer in the travel window, as the player sees it.
+-- @type Travel
+-- @field openmw.core#GameObject actor The actor offering travel.
+-- @field #list<#TravelDestination> destinations Destinations in the order the window lists them.
+
+---
+-- A destination in the travel window.
+-- @type TravelDestination
+-- @field #string name Destination name, as passed to @{#ui.selectTravelDestination}.
+-- @field #number price Price in gold, including followers.
+-- @field #boolean affordable True if the player has enough gold.
+
+---
+-- The open travel offer, or nil if the travel window is closed. Only for player scripts.
+-- @function [parent=#ui] getTravel
+-- @return #Travel
+
+---
+-- Travel to a destination, as if the player clicked it in the travel window: pays, passes time and moves the
+-- player (and followers). Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if the travel window is not open, or the destination is not available or not affordable.
+-- @function [parent=#ui] selectTravelDestination
+-- @param #string name @{#TravelDestination}.name
+
 return nil

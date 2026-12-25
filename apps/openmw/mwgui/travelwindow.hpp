@@ -1,6 +1,10 @@
 #ifndef MWGUI_TravelWINDOW_H
 #define MWGUI_TravelWINDOW_H
 
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "referenceinterface.hpp"
 #include "windowbase.hpp"
 
@@ -20,6 +24,18 @@ namespace MWGui
         void setPtr(const MWWorld::Ptr& actor) override;
 
         std::string_view getWindowIdForLua() const override { return "Travel"; }
+
+        // What a player sees in the window, and the choice a player can make, for Lua scripts.
+        struct Destination
+        {
+            std::string mName;
+            int mPrice;
+            bool mAffordable;
+        };
+        const MWWorld::Ptr& getActor() const { return mPtr; }
+        std::vector<Destination> getDestinations() const;
+        /// Travel to the destination with the given name, as if clicked. Does nothing if it is not affordable.
+        void selectDestination(std::string_view name);
 
     protected:
         MyGUI::Button* mCancelButton;
