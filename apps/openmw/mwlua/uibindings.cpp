@@ -1,5 +1,8 @@
 #include "uibindings.hpp"
 
+#include <algorithm>
+#include <functional>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -27,11 +30,14 @@
 
 #include "context.hpp"
 #include "luamanagerimp.hpp"
+#include "object.hpp"
 
 #include "../mwbase/environment.hpp"
 #include "../mwbase/inputmanager.hpp"
 #include "../mwbase/statemanager.hpp"
 #include "../mwbase/windowmanager.hpp"
+#include "../mwgui/dialogue.hpp"
+#include "../mwgui/mode.hpp"
 
 #include <format>
 
@@ -95,6 +101,122 @@ namespace MWLua
                 res[name] = mode;
             return res;
         }();
+    }
+
+    namespace
+    {
+        MWGui::DialogueWindow* getDialogueWindow()
+        {
+            MWBase::WindowManager* windowManager = MWBase::Environment::get().getWindowManager();
+            if (!windowManager->containsMode(MWGui::GM_Dialogue))
+                return nullptr;
+            for (MWGui::WindowBase* window : windowManager->getGuiModeWindows(MWGui::GM_Dialogue))
+            {
+                auto* dialogue = dynamic_cast<MWGui::DialogueWindow*>(window);
+                if (dialogue != nullptr && !dialogue->getActor().isEmpty())
+                    return dialogue;
+            }
+            return nullptr;
+        }
+
+        MWGui::DialogueWindow& requireDialogueWindow()
+        {
+            MWGui::DialogueWindow* dialogue = getDialogueWindow();
+            if (dialogue == nullptr)
+                throw std::runtime_error("No conversation is open");
+            return *dialogue;
+        }
+
+        // Selections run on the main thread later, when the conversation may already be over.
+        void addDialogueAction(
+            LuaManager* luaManager, std::function<void(MWGui::DialogueWindow&)> fn, std::string_view name)
+        {
+            luaManager->addAction(
+                [fn = std::move(fn)] {
+                    if (MWGui::DialogueWindow* dialogue = getDialogueWindow())
+                        fn(*dialogue);
+                },
+                name);
+        }
+
+        void addDialogueApi(sol::table& api, const Context& context)
+        {
+            api["getDialogue"] = [](sol::this_state thisState) -> sol::object {
+                const MWGui::DialogueWindow* dialogue = getDialogueWindow();
+                if (dialogue == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                result["actor"] = LObject(dialogue->getActor());
+                sol::table topics(lua, sol::create);
+                for (const std::string& topic : dialogue->getKeywords())
+                    topics.add(topic);
+                result["topics"] = LuaUtil::makeReadOnly(topics);
+                sol::table services(lua, sol::create);
+                for (const std::string& service : dialogue->getServices())
+                    services.add(service);
+                result["services"] = LuaUtil::makeReadOnly(services);
+                sol::table choices(lua, sol::create);
+                for (const auto& [text, id] : dialogue->getChoices())
+                {
+                    sol::table choice(lua, sol::create);
+                    choice["text"] = text;
+                    choice["id"] = id;
+                    choices.add(LuaUtil::makeReadOnly(choice));
+                }
+                result["choices"] = LuaUtil::makeReadOnly(choices);
+                result["isOver"] = dialogue->isGoodbye();
+                result["historySize"] = dialogue->getHistory().size();
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["getDialogueHistory"] = [](sol::this_state thisState, sol::optional<std::int64_t> first) {
+                const MWGui::DialogueWindow& dialogue = requireDialogueWindow();
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                const auto& history = dialogue.getHistory();
+                const auto start
+                    = static_cast<size_t>(std::max<std::int64_t>(0, LuaUtil::fromLuaIndex(first.value_or(1))));
+                for (size_t i = start; i < history.size(); ++i)
+                {
+                    sol::table entry(lua, sol::create);
+                    entry["title"] = history[i]->getTitle();
+                    entry["text"] = history[i]->mText;
+                    result.add(LuaUtil::makeReadOnly(entry));
+                }
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["selectDialogueTopic"] = [luaManager = context.mLuaManager](std::string_view topic) {
+                const MWGui::DialogueWindow& dialogue = requireDialogueWindow();
+                if (dialogue.isGoodbye())
+                    throw std::runtime_error("The conversation is over; only goodbye is possible");
+                if (!dialogue.getChoices().empty())
+                    throw std::runtime_error("Answer the question first, with selectDialogueChoice");
+                const auto& keywords = dialogue.getKeywords();
+                const std::vector<std::string> services = dialogue.getServices();
+                if (std::find(keywords.begin(), keywords.end(), topic) == keywords.end()
+                    && std::find(services.begin(), services.end(), topic) == services.end())
+                    throw std::runtime_error(std::format("'{}' is not an available topic or service", topic));
+                addDialogueAction(
+                    luaManager,
+                    [topic = std::string(topic)](MWGui::DialogueWindow& window) { window.selectTopic(topic); },
+                    "Select dialogue topic");
+            };
+            api["selectDialogueChoice"] = [luaManager = context.mLuaManager](int id) {
+                const MWGui::DialogueWindow& dialogue = requireDialogueWindow();
+                const auto& choices = dialogue.getChoices();
+                if (std::none_of(
+                        choices.begin(), choices.end(), [id](const auto& choice) { return choice.second == id; }))
+                    throw std::runtime_error(std::format("{} is not an available choice", id));
+                addDialogueAction(
+                    luaManager, [id](MWGui::DialogueWindow& window) { window.selectChoice(id); },
+                    "Select dialogue choice");
+            };
+            api["endDialogue"] = [luaManager = context.mLuaManager]() {
+                requireDialogueWindow();
+                addDialogueAction(
+                    luaManager, [](MWGui::DialogueWindow& window) { window.selectGoodbye(); }, "End dialogue");
+            };
+        }
     }
 
     sol::table registerUiApi(const Context& context)
@@ -478,6 +600,9 @@ namespace MWLua
 
         // TODO
         // api["_showMouseCursor"] = [](bool) {};
+
+        if (!menu)
+            addDialogueApi(api, context);
 
         return api;
     }

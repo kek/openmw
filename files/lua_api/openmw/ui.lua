@@ -429,4 +429,64 @@
 -- @field openmw.util#Vector2 hotspot Position in pixels within the cursor texture that tracks the mouse pointer. Required
 -- @field #number rotation Optional clockwise rotation in radians (0 by default). The hotspot is specified in the final rotated cursor canvas - rotation does not enlarge that canvas.
 
+---
+-- The conversation in the dialogue window, as the player sees it.
+-- @type Dialogue
+-- @field openmw.core#GameObject actor The actor the player is talking to.
+-- @field #list<#string> topics Topics the player can ask about, in the order the window lists them.
+-- @field #list<#string> services Services the actor offers, such as `Barter` or `Travel` (localized names, as listed above the topics).
+-- @field #list<#DialogueChoice> choices Answers to the current question. While it is not empty, topics can not be selected.
+-- @field #boolean isOver True if the conversation has ended and only goodbye is possible.
+-- @field #number historySize Number of entries in the conversation history.
+
+---
+-- An answer to a question in the dialogue window.
+-- @type DialogueChoice
+-- @field #string text The answer as shown.
+-- @field #number id Pass to @{#ui.selectDialogueChoice}.
+
+---
+-- An entry in the conversation history.
+-- @type DialogueHistoryEntry
+-- @field #string title The topic or service the entry answers; empty for greetings and messages.
+-- @field #string text The text shown, with variables such as the player's name filled in.
+
+---
+-- The open conversation, or nil if the dialogue window is closed. Only for player scripts.
+-- @function [parent=#ui] getDialogue
+-- @return #Dialogue
+-- @usage local dialogue = ui.getDialogue()
+-- if dialogue then print(dialogue.actor, #dialogue.topics) end
+
+---
+-- Entries of the conversation history, from the given index (1 by default) to the newest.
+-- Only for player scripts. Raises an error if no conversation is open.
+-- @function [parent=#ui] getDialogueHistory
+-- @param #number first Index of the first entry to return (optional)
+-- @return #list<#DialogueHistoryEntry>
+-- @usage local before = ui.getDialogue().historySize
+-- ui.selectDialogueTopic('latest rumors')
+-- -- in a later frame:
+-- for _, entry in ipairs(ui.getDialogueHistory(before + 1)) do print(entry.title, entry.text) end
+
+---
+-- Ask about a topic, or open a service, as if the player clicked it in the dialogue window.
+-- Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if no conversation is open, if the topic or service is not available, if a question is waiting
+-- for an answer, or if the conversation is over.
+-- @function [parent=#ui] selectDialogueTopic
+-- @param #string topic A topic or service name, exactly as in @{#Dialogue}.topics or @{#Dialogue}.services
+
+---
+-- Answer the current question in the dialogue window, as if the player clicked the answer.
+-- Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if no conversation is open or the choice is not available.
+-- @function [parent=#ui] selectDialogueChoice
+-- @param #number id @{#DialogueChoice}.id
+
+---
+-- End the conversation, as if the player clicked Goodbye. Does nothing while a question is waiting for an answer.
+-- Takes effect at the end of the frame. Only for player scripts. Raises an error if no conversation is open.
+-- @function [parent=#ui] endDialogue
+
 return nil

@@ -116,6 +116,7 @@ namespace MWGui
         virtual ~DialogueText() = default;
         virtual void write(std::shared_ptr<BookTypesetter> typesetter, const MWDialogue::KeywordSearch& keywordSearch,
             std::unordered_map<std::string, std::unique_ptr<Link>>& topicLinks) const = 0;
+        virtual std::string_view getTitle() const { return {}; }
         std::string mText;
     };
 
@@ -124,6 +125,7 @@ namespace MWGui
         Response(std::string_view text, std::string_view title = {}, bool needMargin = true);
         void write(std::shared_ptr<BookTypesetter> typesetter, const MWDialogue::KeywordSearch& keywordSearch,
             std::unordered_map<std::string, std::unique_ptr<Link>>& topicLinks) const override;
+        std::string_view getTitle() const override { return mTitle; }
         std::string mTitle;
         bool mNeedMargin;
     };
@@ -164,10 +166,26 @@ namespace MWGui
 
         std::string_view getWindowIdForLua() const override { return "Dialogue"; }
 
+        // What a player sees in the window, and the choices a player can make, for Lua scripts.
+        const MWWorld::Ptr& getActor() const { return mPtr; }
+        const std::list<std::string>& getKeywords() const { return mKeywords; }
+        /// Names of the services the actor offers, as listed above the topics.
+        std::vector<std::string> getServices() const;
+        const std::vector<std::pair<std::string, int>>& getChoices() const { return mChoices; }
+        /// @return true if the conversation is over and only goodbye is possible.
+        bool isGoodbye() const { return mGoodbye; }
+        const std::vector<std::unique_ptr<DialogueText>>& getHistory() const { return mHistoryContents; }
+        /// Select a topic or a service by its name, as if clicked.
+        void selectTopic(const std::string& topic) { onSelectListItem(topic); }
+        /// Answer the current question, as if clicked.
+        void selectChoice(int id) { onChoiceActivated(id); }
+        /// End the conversation, as if the goodbye button was clicked.
+        void selectGoodbye() { onByeClicked(nullptr); }
+
     protected:
         void updateTopicsPane();
-        bool isCompanion(const MWWorld::Ptr& actor);
-        bool isCompanion();
+        bool isCompanion(const MWWorld::Ptr& actor) const;
+        bool isCompanion() const;
 
         void onSelectListItem(const std::string& topic);
         void onByeClicked(MyGUI::Widget* sender);

@@ -571,6 +571,51 @@ namespace MWGui
         updateTopicFormat();
     }
 
+    std::vector<std::string> DialogueWindow::getServices() const
+    {
+        std::vector<std::string> result;
+        if (mPtr.isEmpty())
+            return result;
+
+        int services = mPtr.getClass().getServices(mPtr);
+
+        bool travel = (mPtr.getType() == ESM::NPC::sRecordId && !mPtr.get<ESM::NPC>()->mBase->getTransport().empty())
+            || (mPtr.getType() == ESM::Creature::sRecordId
+                && !mPtr.get<ESM::Creature>()->mBase->getTransport().empty());
+
+        const MWWorld::Store<ESM::GameSetting>& gmst
+            = MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>();
+
+        if (mPtr.getType() == ESM::NPC::sRecordId)
+            result.push_back(gmst.find("sPersuasion")->mValue.getString());
+
+        if (services & ESM::NPC::AllItems)
+            result.push_back(gmst.find("sBarter")->mValue.getString());
+
+        if (services & ESM::NPC::Spells)
+            result.push_back(gmst.find("sSpells")->mValue.getString());
+
+        if (travel)
+            result.push_back(gmst.find("sTravel")->mValue.getString());
+
+        if (services & ESM::NPC::Spellmaking)
+            result.push_back(gmst.find("sSpellmakingMenuTitle")->mValue.getString());
+
+        if (services & ESM::NPC::Enchanting)
+            result.push_back(gmst.find("sEnchanting")->mValue.getString());
+
+        if (services & ESM::NPC::Training)
+            result.push_back(gmst.find("sServiceTrainingTitle")->mValue.getString());
+
+        if (services & ESM::NPC::Repair)
+            result.push_back(gmst.find("sRepair")->mValue.getString());
+
+        if (isCompanion(mPtr))
+            result.push_back(gmst.find("sCompanionShare")->mValue.getString());
+
+        return result;
+    }
+
     void DialogueWindow::updateTopicsPane()
     {
         std::string focusedTopic;
@@ -583,41 +628,8 @@ namespace MWGui
         mTopicLinks.clear();
         mKeywordSearch.clear();
 
-        int services = mPtr.getClass().getServices(mPtr);
-
-        bool travel = (mPtr.getType() == ESM::NPC::sRecordId && !mPtr.get<ESM::NPC>()->mBase->getTransport().empty())
-            || (mPtr.getType() == ESM::Creature::sRecordId
-                && !mPtr.get<ESM::Creature>()->mBase->getTransport().empty());
-
-        const MWWorld::Store<ESM::GameSetting>& gmst
-            = MWBase::Environment::get().getESMStore()->get<ESM::GameSetting>();
-
-        if (mPtr.getType() == ESM::NPC::sRecordId)
-            mTopicsList->addItem(gmst.find("sPersuasion")->mValue.getString());
-
-        if (services & ESM::NPC::AllItems)
-            mTopicsList->addItem(gmst.find("sBarter")->mValue.getString());
-
-        if (services & ESM::NPC::Spells)
-            mTopicsList->addItem(gmst.find("sSpells")->mValue.getString());
-
-        if (travel)
-            mTopicsList->addItem(gmst.find("sTravel")->mValue.getString());
-
-        if (services & ESM::NPC::Spellmaking)
-            mTopicsList->addItem(gmst.find("sSpellmakingMenuTitle")->mValue.getString());
-
-        if (services & ESM::NPC::Enchanting)
-            mTopicsList->addItem(gmst.find("sEnchanting")->mValue.getString());
-
-        if (services & ESM::NPC::Training)
-            mTopicsList->addItem(gmst.find("sServiceTrainingTitle")->mValue.getString());
-
-        if (services & ESM::NPC::Repair)
-            mTopicsList->addItem(gmst.find("sRepair")->mValue.getString());
-
-        if (isCompanion())
-            mTopicsList->addItem(gmst.find("sCompanionShare")->mValue.getString());
+        for (const std::string& service : getServices())
+            mTopicsList->addItem(service);
 
         if (mTopicsList->getItemCount() > 0)
             mTopicsList->addSeparator();
@@ -880,12 +892,12 @@ namespace MWGui
             updateTopicFormat();
     }
 
-    bool DialogueWindow::isCompanion()
+    bool DialogueWindow::isCompanion() const
     {
         return isCompanion(mPtr);
     }
 
-    bool DialogueWindow::isCompanion(const MWWorld::Ptr& actor)
+    bool DialogueWindow::isCompanion(const MWWorld::Ptr& actor) const
     {
         if (actor.isEmpty())
             return false;
