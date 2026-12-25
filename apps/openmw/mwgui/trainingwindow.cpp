@@ -127,6 +127,7 @@ namespace MWGui
                 MyGUI::Align::Default);
 
             button->setUserData(skills[i].first);
+            button->setUserString("Price", MyGUI::utility::toString(price));
             button->eventMouseButtonClick += MyGUI::newDelegate(this, &TrainingWindow::onTrainingSelected);
 
             button->setCaptionWithReplacing(
@@ -212,6 +213,50 @@ namespace MWGui
     void TrainingWindow::onTrainingProgressChanged(int cur, int total)
     {
         mProgressBar.setProgress(cur, total);
+    }
+
+    std::vector<ServiceOffer> TrainingWindow::getOffers() const
+    {
+        std::vector<ServiceOffer> result;
+        const MWWorld::Ptr player = MWMechanics::getPlayer();
+        const int playerGold = player.getClass().getContainerStore(player).count(MWWorld::ContainerStore::sGoldId);
+        const MWMechanics::NpcStats& pcStats = player.getClass().getNpcStats(player);
+        const MWMechanics::NpcStats& trainerStats = mPtr.getClass().getNpcStats(mPtr);
+        for (size_t i = 0; i < mTrainingOptions->getChildCount(); ++i)
+        {
+            const MyGUI::Widget* button = mTrainingOptions->getChildAt(i);
+            const ESM::Skill* const* skill = button->getUserData<const ESM::Skill*>(false);
+            if (skill == nullptr)
+                continue;
+            const int price = MyGUI::utility::parseInt(button->getUserString("Price"));
+            // The same checks as onTrainingSelected, which refuses with a message otherwise
+            const float base = pcStats.getSkill((*skill)->mId).getBase();
+            const bool available = price <= playerGold && getSkillForTraining(trainerStats, (*skill)->mId) > base
+                && base < pcStats.getAttribute((*skill)->mData.mAttribute).getModified();
+            result.push_back({ (*skill)->mId.serializeText(), (*skill)->mName, price, available, {} });
+        }
+        return result;
+    }
+
+    void TrainingWindow::selectOffer(std::string_view id)
+    {
+        if (mTimeAdvancer.isRunning())
+            return;
+        for (const ServiceOffer& offer : getOffers())
+        {
+            if (offer.mId != id || !offer.mAvailable)
+                continue;
+            for (size_t i = 0; i < mTrainingOptions->getChildCount(); ++i)
+            {
+                MyGUI::Widget* button = mTrainingOptions->getChildAt(i);
+                const ESM::Skill* const* skill = button->getUserData<const ESM::Skill*>(false);
+                if (skill != nullptr && (*skill)->mId.serializeText() == id)
+                {
+                    onTrainingSelected(button);
+                    return;
+                }
+            }
+        }
     }
 
     void TrainingWindow::onTrainingFinished()

@@ -2,6 +2,7 @@
 #define MWGUI_TRAININGWINDOW_H
 
 #include "referenceinterface.hpp"
+#include "serviceoffers.hpp"
 #include "timeadvancer.hpp"
 #include "waitdialog.hpp"
 #include "windowbase.hpp"
@@ -14,7 +15,7 @@ namespace MWMechanics
 namespace MWGui
 {
 
-    class TrainingWindow : public WindowBase, public ReferenceInterface
+    class TrainingWindow : public WindowBase, public ReferenceInterface, public ServiceOffers
     {
     public:
         TrainingWindow();
@@ -32,6 +33,10 @@ namespace MWGui
         void clear() override { resetReference(); }
 
         std::string_view getWindowIdForLua() const override { return "Training"; }
+
+        MWWorld::Ptr getServiceActor() const override { return mPtr; }
+        std::vector<ServiceOffer> getOffers() const override;
+        void selectOffer(std::string_view id) override;
 
     protected:
         void onReferenceUnavailable() override;

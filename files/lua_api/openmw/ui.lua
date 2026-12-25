@@ -490,28 +490,80 @@
 -- @function [parent=#ui] endDialogue
 
 ---
--- The offer in the travel window, as the player sees it.
--- @type Travel
--- @field openmw.core#GameObject actor The actor offering travel.
--- @field #list<#TravelDestination> destinations Destinations in the order the window lists them.
+-- An open service window: travel, training, spells or repair.
+-- @type Service
+-- @field #string window The window, as in @{#ui.WINDOW}: `Travel`, `Training`, `SpellBuying` or `MerchantRepair`.
+-- @field openmw.core#GameObject actor The actor offering the service.
+-- @field #list<#ServiceOffer> offers Offers in the order the window lists them.
 
 ---
--- A destination in the travel window.
--- @type TravelDestination
--- @field #string name Destination name, as passed to @{#ui.selectTravelDestination}.
--- @field #number price Price in gold, including followers.
--- @field #boolean affordable True if the player has enough gold.
+-- An offer in a service window.
+-- @type ServiceOffer
+-- @field #string id Pass to @{#ui.selectServiceOffer}: the destination name, skill id, spell id, or the id of the item to repair.
+-- @field #string name The destination, skill, spell or item as shown.
+-- @field #number price Price in gold.
+-- @field #boolean available False if selecting it would be refused, for lack of gold, or for training because the
+-- trainer is not better at the skill or the skill has reached its governing attribute.
+-- @field openmw.core#GameObject item The item to repair; nil for other services.
 
 ---
--- The open travel offer, or nil if the travel window is closed. Only for player scripts.
--- @function [parent=#ui] getTravel
--- @return #Travel
+-- The open service window, or nil. Only for player scripts.
+-- @function [parent=#ui] getService
+-- @return #Service
 
 ---
--- Travel to a destination, as if the player clicked it in the travel window: pays, passes time and moves the
--- player (and followers). Takes effect at the end of the frame. Only for player scripts.
--- Raises an error if the travel window is not open, or the destination is not available or not affordable.
--- @function [parent=#ui] selectTravelDestination
--- @param #string name @{#TravelDestination}.name
+-- Select an offer in the open service window, as if the player clicked it: travel, train, buy the spell or repair the
+-- item, paying for it. Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if no service window is open, or the offer is unknown or not available.
+-- @function [parent=#ui] selectServiceOffer
+-- @param #string id @{#ServiceOffer}.id
+
+---
+-- The open barter window.
+-- @type Barter
+-- @field openmw.core#GameObject actor The merchant.
+-- @field #number merchantGold Gold the merchant has to trade with.
+-- @field #number balance Gold the merchant pays the player if the deal is accepted; negative if the player pays.
+-- After a refused haggle it stays at the haggled amount, as in the window.
+-- @field #number merchantOffer The balance at the merchant's prices, before haggling.
+-- @field #list<#BarterItem> merchantItems Items the merchant sells, not counting those in the deal.
+-- @field #list<#BarterItem> playerItems Items the player can sell to the merchant, not counting those in the deal. Equipped items are left out.
+-- @field #list<#BarterItem> buying Items the player is buying in the deal.
+-- @field #list<#BarterItem> selling Items the player is selling in the deal.
+
+---
+-- An item stack in the barter window.
+-- @type BarterItem
+-- @field openmw.core#GameObject item
+-- @field #number count
+-- @field #number price Price of one item, as the merchant offers it now.
+
+---
+-- The open barter window, or nil. Only for player scripts.
+-- @function [parent=#ui] getBarter
+-- @return #Barter
+
+---
+-- Add items to the deal, as if the player clicked them: buy a merchant's item, or sell one of the player's.
+-- Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if the barter window is not open, or the merchant neither sells nor buys the item.
+-- @function [parent=#ui] addToBarter
+-- @param openmw.core#GameObject item From @{#Barter}.merchantItems or @{#Barter}.playerItems
+-- @param #number count How many (1 by default; at most the stack)
+
+---
+-- Take items back out of the deal. Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if the barter window is not open or the item is not in the deal.
+-- @function [parent=#ui] removeFromBarter
+-- @param openmw.core#GameObject item From @{#Barter}.buying or @{#Barter}.selling
+-- @param #number count How many (1 by default)
+
+---
+-- Offer the deal, as if the player clicked Offer. If accepted, items and gold change hands and the barter window
+-- closes; if not, it stays open. Takes effect at the end of the frame. Only for player scripts.
+-- Raises an error if the barter window is not open.
+-- @function [parent=#ui] offerBarter
+-- @param #number balance Optional haggled balance, as @{#Barter}.balance: ask for more gold, or offer to pay less.
+-- The merchant may refuse it.
 
 return nil

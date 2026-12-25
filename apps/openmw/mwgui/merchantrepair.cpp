@@ -17,6 +17,7 @@
 #include "../mwworld/class.hpp"
 #include "../mwworld/containerstore.hpp"
 #include "../mwworld/esmstore.hpp"
+#include "../mwworld/worldmodel.hpp"
 
 namespace MWGui
 {
@@ -142,6 +143,41 @@ namespace MWGui
         center();
         // Reset scrollbars
         mList->setViewOffset(MyGUI::IntPoint(0, 0));
+    }
+
+    std::vector<ServiceOffer> MerchantRepair::getOffers() const
+    {
+        std::vector<ServiceOffer> result;
+        const MWWorld::Ptr player = MWMechanics::getPlayer();
+        const int playerGold = player.getClass().getContainerStore(player).count(MWWorld::ContainerStore::sGoldId);
+        for (size_t i = 0; i < mList->getChildCount(); ++i)
+        {
+            const MyGUI::Widget* button = mList->getChildAt(i);
+            const MWWorld::Ptr* item = button->getUserData<MWWorld::Ptr>(false);
+            if (item == nullptr)
+                continue;
+            // Registering gives the item the id Lua scripts see it by
+            MWBase::Environment::get().getWorldModel()->registerPtr(*item);
+            const int price = MyGUI::utility::parseInt(button->getUserString("Price"));
+            result.push_back({ item->getCellRef().getRefNum().toString(), std::string(item->getClass().getName(*item)),
+                price, price <= playerGold, *item });
+        }
+        return result;
+    }
+
+    void MerchantRepair::selectOffer(std::string_view id)
+    {
+        for (size_t i = 0; i < mList->getChildCount(); ++i)
+        {
+            MyGUI::Widget* button = mList->getChildAt(i);
+            const MWWorld::Ptr* item = button->getUserData<MWWorld::Ptr>(false);
+            if (item != nullptr && item->getCellRef().getRefNum().isSet()
+                && item->getCellRef().getRefNum().toString() == id)
+            {
+                onRepairButtonClick(button);
+                return;
+            }
+        }
     }
 
     void MerchantRepair::onRepairButtonClick(MyGUI::Widget* sender)

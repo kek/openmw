@@ -1,6 +1,9 @@
 #ifndef MWGUI_TRADEWINDOW_H
 #define MWGUI_TRADEWINDOW_H
 
+#include <optional>
+#include <vector>
+
 #include "referenceinterface.hpp"
 #include "windowbase.hpp"
 
@@ -45,6 +48,34 @@ namespace MWGui
         EventHandle_TradeDone eventTradeDone;
 
         std::string_view getWindowIdForLua() const override { return "Trade"; }
+
+        /// An item stack in the barter, for Lua scripts. The price is for one item, as offered now.
+        struct BarterItem
+        {
+            MWWorld::Ptr mItem;
+            size_t mCount;
+            int mPrice;
+        };
+        const MWWorld::Ptr& getActor() const { return mPtr; }
+        /// Items the merchant sells, not counting those already in the deal.
+        std::vector<BarterItem> getMerchantItems() const;
+        /// Items the player can sell to this merchant, not counting those already in the deal. Skips equipped items.
+        std::vector<BarterItem> getPlayerItems() const;
+        /// Items the player is buying and selling in the current deal.
+        std::vector<BarterItem> getBuying() const;
+        std::vector<BarterItem> getSelling() const;
+        /// Gold the merchant pays the player if the deal is accepted; negative if the player pays.
+        int getBalance() const { return mCurrentBalance; }
+        /// The balance at the merchant's prices, before any haggling.
+        int getMerchantOffer() const { return mCurrentMerchantOffer; }
+        int getMerchantGold() const;
+        /// Add up to count of the item to the deal, as if it were clicked: buy it if the merchant sells it, sell it
+        /// if the player can sell it. Returns false if neither.
+        bool addToDeal(const MWWorld::Ptr& item, size_t count);
+        /// Take up to count of the item back out of the deal, as if it were clicked. Returns false if not in the deal.
+        bool removeFromDeal(const MWWorld::Ptr& item, size_t count);
+        /// Offer the deal, as if Offer was clicked. With a balance, haggle first, as if it was typed in.
+        void offerDeal(std::optional<int> balance);
 
         bool onControllerButtonEvent(const SDL_ControllerButtonEvent& arg) override;
         void setActiveControllerWindow(bool active) override;
@@ -120,8 +151,6 @@ namespace MWGui
         void updateLabels();
 
         void onReferenceUnavailable() override;
-
-        int getMerchantGold();
     };
 }
 

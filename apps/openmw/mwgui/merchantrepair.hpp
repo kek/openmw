@@ -2,12 +2,13 @@
 #define OPENMW_MWGUI_MERCHANTREPAIR_H
 
 #include "../mwworld/ptr.hpp"
+#include "serviceoffers.hpp"
 #include "windowbase.hpp"
 
 namespace MWGui
 {
 
-    class MerchantRepair : public WindowBase
+    class MerchantRepair : public WindowBase, public ServiceOffers
     {
     public:
         MerchantRepair();
@@ -17,6 +18,11 @@ namespace MWGui
         void setPtr(const MWWorld::Ptr& actor) override;
 
         std::string_view getWindowIdForLua() const override { return "MerchantRepair"; }
+
+        MWWorld::Ptr getServiceActor() const override { return mActor; }
+        /// Offer ids are the ids Lua scripts know the items by.
+        std::vector<ServiceOffer> getOffers() const override;
+        void selectOffer(std::string_view id) override;
 
     private:
         MyGUI::ScrollView* mList;

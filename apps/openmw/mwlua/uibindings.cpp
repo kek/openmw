@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -38,7 +39,9 @@
 #include "../mwbase/windowmanager.hpp"
 #include "../mwgui/dialogue.hpp"
 #include "../mwgui/mode.hpp"
-#include "../mwgui/travelwindow.hpp"
+#include "../mwgui/serviceoffers.hpp"
+#include "../mwgui/tradewindow.hpp"
+#include "../mwworld/worldmodel.hpp"
 
 #include <format>
 
@@ -140,18 +143,175 @@ namespace MWLua
                 name);
         }
 
-        MWGui::TravelWindow* getTravelWindow()
+        MWGui::ServiceOffers* getServiceWindow()
         {
             MWBase::WindowManager* windowManager = MWBase::Environment::get().getWindowManager();
-            if (!windowManager->containsMode(MWGui::GM_Travel))
-                return nullptr;
-            for (MWGui::WindowBase* window : windowManager->getGuiModeWindows(MWGui::GM_Travel))
+            for (MWGui::GuiMode mode :
+                { MWGui::GM_Travel, MWGui::GM_Training, MWGui::GM_SpellBuying, MWGui::GM_MerchantRepair })
             {
-                auto* travel = dynamic_cast<MWGui::TravelWindow*>(window);
-                if (travel != nullptr && !travel->getActor().isEmpty())
-                    return travel;
+                if (!windowManager->containsMode(mode))
+                    continue;
+                for (MWGui::WindowBase* window : windowManager->getGuiModeWindows(mode))
+                {
+                    auto* service = dynamic_cast<MWGui::ServiceOffers*>(window);
+                    if (service != nullptr && !service->getServiceActor().isEmpty())
+                        return service;
+                }
             }
             return nullptr;
+        }
+
+        MWGui::TradeWindow* getBarterWindow()
+        {
+            MWBase::WindowManager* windowManager = MWBase::Environment::get().getWindowManager();
+            if (!windowManager->containsMode(MWGui::GM_Barter))
+                return nullptr;
+            for (MWGui::WindowBase* window : windowManager->getGuiModeWindows(MWGui::GM_Barter))
+            {
+                auto* trade = dynamic_cast<MWGui::TradeWindow*>(window);
+                if (trade != nullptr && !trade->getActor().isEmpty())
+                    return trade;
+            }
+            return nullptr;
+        }
+
+        MWGui::TradeWindow& requireBarterWindow()
+        {
+            MWGui::TradeWindow* trade = getBarterWindow();
+            if (trade == nullptr)
+                throw std::runtime_error("The barter window is not open");
+            return *trade;
+        }
+
+        LObject itemObject(const MWWorld::Ptr& item)
+        {
+            MWBase::Environment::get().getWorldModel()->registerPtr(item);
+            return LObject(item);
+        }
+
+        sol::table barterItems(sol::state_view& lua, const std::vector<MWGui::TradeWindow::BarterItem>& items)
+        {
+            sol::table result(lua, sol::create);
+            for (const MWGui::TradeWindow::BarterItem& item : items)
+            {
+                sol::table entry(lua, sol::create);
+                entry["item"] = itemObject(item.mItem);
+                entry["count"] = item.mCount;
+                entry["price"] = item.mPrice;
+                result.add(LuaUtil::makeReadOnly(entry));
+            }
+            return LuaUtil::makeReadOnly(result);
+        }
+
+        void addServiceApi(sol::table& api, const Context& context)
+        {
+            api["getService"] = [](sol::this_state thisState) -> sol::object {
+                const MWGui::ServiceOffers* service = getServiceWindow();
+                if (service == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                result["window"] = std::string(dynamic_cast<const MWGui::WindowBase*>(service)->getWindowIdForLua());
+                result["actor"] = LObject(service->getServiceActor());
+                sol::table offers(lua, sol::create);
+                for (const MWGui::ServiceOffer& offer : service->getOffers())
+                {
+                    sol::table entry(lua, sol::create);
+                    entry["id"] = offer.mId;
+                    entry["name"] = offer.mName;
+                    entry["price"] = offer.mPrice;
+                    entry["available"] = offer.mAvailable;
+                    if (!offer.mItem.isEmpty())
+                        entry["item"] = itemObject(offer.mItem);
+                    offers.add(LuaUtil::makeReadOnly(entry));
+                }
+                result["offers"] = LuaUtil::makeReadOnly(offers);
+                return LuaUtil::makeReadOnly(result);
+            };
+            api["selectServiceOffer"] = [luaManager = context.mLuaManager](std::string_view id) {
+                const MWGui::ServiceOffers* service = getServiceWindow();
+                if (service == nullptr)
+                    throw std::runtime_error("No service window is open");
+                const auto offers = service->getOffers();
+                auto found = std::find_if(
+                    offers.begin(), offers.end(), [id](const MWGui::ServiceOffer& offer) { return offer.mId == id; });
+                if (found == offers.end())
+                    throw std::runtime_error(std::format("'{}' is not offered", id));
+                if (!found->mAvailable)
+                    throw std::runtime_error(std::format("'{}' is not available, for lack of gold or skill", id));
+                luaManager->addAction(
+                    [id = std::string(id)] {
+                        if (MWGui::ServiceOffers* window = getServiceWindow())
+                            window->selectOffer(id);
+                    },
+                    "Select service offer");
+            };
+
+            api["getBarter"] = [](sol::this_state thisState) -> sol::object {
+                const MWGui::TradeWindow* trade = getBarterWindow();
+                if (trade == nullptr)
+                    return sol::nil;
+                sol::state_view lua(thisState);
+                sol::table result(lua, sol::create);
+                result["actor"] = LObject(trade->getActor());
+                result["merchantGold"] = trade->getMerchantGold();
+                result["balance"] = trade->getBalance();
+                result["merchantOffer"] = trade->getMerchantOffer();
+                result["merchantItems"] = barterItems(lua, trade->getMerchantItems());
+                result["playerItems"] = barterItems(lua, trade->getPlayerItems());
+                result["buying"] = barterItems(lua, trade->getBuying());
+                result["selling"] = barterItems(lua, trade->getSelling());
+                return LuaUtil::makeReadOnly(result);
+            };
+            auto changeDeal
+                = [luaManager = context.mLuaManager](const LObject& item, sol::optional<size_t> count, bool add) {
+                      const size_t n = count.value_or(1);
+                      if (n == 0)
+                          throw std::runtime_error("count must be positive");
+                      luaManager->addAction(
+                          [item, n, add] {
+                              MWGui::TradeWindow* window = getBarterWindow();
+                              const MWWorld::Ptr& ptr = item.ptrOrEmpty();
+                              if (window == nullptr || ptr.isEmpty())
+                                  return;
+                              if (add)
+                                  window->addToDeal(ptr, n);
+                              else
+                                  window->removeFromDeal(ptr, n);
+                          },
+                          add ? "Add to barter" : "Remove from barter");
+                  };
+            api["addToBarter"] = [changeDeal](const LObject& item, sol::optional<size_t> count) {
+                const MWGui::TradeWindow& trade = requireBarterWindow();
+                const MWWorld::Ptr ptr = item.ptr();
+                const auto merchant = trade.getMerchantItems();
+                const auto player = trade.getPlayerItems();
+                const auto isItem = [&](const MWGui::TradeWindow::BarterItem& x) { return x.mItem == ptr; };
+                if (std::none_of(merchant.begin(), merchant.end(), isItem)
+                    && std::none_of(player.begin(), player.end(), isItem))
+                    throw std::runtime_error("The merchant neither sells nor buys this item");
+                changeDeal(item, count, true);
+            };
+            api["removeFromBarter"] = [changeDeal](const LObject& item, sol::optional<size_t> count) {
+                const MWGui::TradeWindow& trade = requireBarterWindow();
+                const MWWorld::Ptr ptr = item.ptr();
+                const auto buying = trade.getBuying();
+                const auto selling = trade.getSelling();
+                const auto isItem = [&](const MWGui::TradeWindow::BarterItem& x) { return x.mItem == ptr; };
+                if (std::none_of(buying.begin(), buying.end(), isItem)
+                    && std::none_of(selling.begin(), selling.end(), isItem))
+                    throw std::runtime_error("This item is not in the deal");
+                changeDeal(item, count, false);
+            };
+            api["offerBarter"] = [luaManager = context.mLuaManager](sol::optional<int> balance) {
+                requireBarterWindow();
+                luaManager->addAction(
+                    [balance = balance ? std::optional<int>(*balance) : std::nullopt] {
+                        if (MWGui::TradeWindow* window = getBarterWindow())
+                            window->offerDeal(balance);
+                    },
+                    "Offer barter");
+            };
         }
 
         void addDialogueApi(sol::table& api, const Context& context)
@@ -225,43 +385,6 @@ namespace MWLua
                 addDialogueAction(
                     luaManager, [id](MWGui::DialogueWindow& window) { window.selectChoice(id); },
                     "Select dialogue choice");
-            };
-            api["getTravel"] = [](sol::this_state thisState) -> sol::object {
-                const MWGui::TravelWindow* travel = getTravelWindow();
-                if (travel == nullptr)
-                    return sol::nil;
-                sol::state_view lua(thisState);
-                sol::table result(lua, sol::create);
-                result["actor"] = LObject(travel->getActor());
-                sol::table destinations(lua, sol::create);
-                for (const MWGui::TravelWindow::Destination& destination : travel->getDestinations())
-                {
-                    sol::table entry(lua, sol::create);
-                    entry["name"] = destination.mName;
-                    entry["price"] = destination.mPrice;
-                    entry["affordable"] = destination.mAffordable;
-                    destinations.add(LuaUtil::makeReadOnly(entry));
-                }
-                result["destinations"] = LuaUtil::makeReadOnly(destinations);
-                return LuaUtil::makeReadOnly(result);
-            };
-            api["selectTravelDestination"] = [luaManager = context.mLuaManager](std::string_view name) {
-                const MWGui::TravelWindow* travel = getTravelWindow();
-                if (travel == nullptr)
-                    throw std::runtime_error("The travel window is not open");
-                const auto destinations = travel->getDestinations();
-                auto found = std::find_if(destinations.begin(), destinations.end(),
-                    [name](const MWGui::TravelWindow::Destination& destination) { return destination.mName == name; });
-                if (found == destinations.end())
-                    throw std::runtime_error(std::format("'{}' is not an available destination", name));
-                if (!found->mAffordable)
-                    throw std::runtime_error(std::format("Not enough gold to travel to '{}'", name));
-                luaManager->addAction(
-                    [name = std::string(name)] {
-                        if (MWGui::TravelWindow* window = getTravelWindow())
-                            window->selectDestination(name);
-                    },
-                    "Select travel destination");
             };
             api["endDialogue"] = [luaManager = context.mLuaManager]() {
                 requireDialogueWindow();
@@ -654,7 +777,10 @@ namespace MWLua
         // api["_showMouseCursor"] = [](bool) {};
 
         if (!menu)
+        {
             addDialogueApi(api, context);
+            addServiceApi(api, context);
+        }
 
         return api;
     }

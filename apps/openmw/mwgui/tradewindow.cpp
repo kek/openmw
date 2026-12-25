@@ -20,6 +20,7 @@
 #include "../mwworld/class.hpp"
 #include "../mwworld/containerstore.hpp"
 #include "../mwworld/esmstore.hpp"
+#include "../mwworld/inventorystore.hpp"
 
 #include "../mwmechanics/actorutil.hpp"
 #include "../mwmechanics/creaturestats.hpp"
@@ -652,10 +653,157 @@ namespace MWGui
         MWBase::Environment::get().getWindowManager()->exitCurrentGuiMode();
     }
 
-    int TradeWindow::getMerchantGold()
+    int TradeWindow::getMerchantGold() const
     {
         int merchantGold = mPtr.getClass().getCreatureStats(mPtr).getGoldPool();
         return merchantGold;
+    }
+
+    namespace
+    {
+        // Prices of one item, as updateOffer counts them
+        int getBuyingPrice(const MWWorld::Ptr& merchant, const MWWorld::Ptr& item)
+        {
+            const int basePrice = getEffectiveValue(item, 1);
+            const int cap = static_cast<int>(std::max(1.f, 0.75f * basePrice));
+            return std::max(
+                cap, MWBase::Environment::get().getMechanicsManager()->getBarterOffer(merchant, basePrice, true));
+        }
+
+        int getSellingPrice(const MWWorld::Ptr& merchant, const MWWorld::Ptr& item)
+        {
+            const int basePrice = getEffectiveValue(item, 1);
+            const int cap = static_cast<int>(std::max(1.f, 0.75f * basePrice));
+            const int sellingPrice
+                = MWBase::Environment::get().getMechanicsManager()->getBarterOffer(merchant, basePrice, false);
+            return merchant.getClass().isNpc() ? std::min(cap, sellingPrice) : sellingPrice;
+        }
+
+        TradeItemModel* getPlayerTradeModel()
+        {
+            return MWBase::Environment::get().getWindowManager()->getInventoryWindow()->getTradeModel();
+        }
+    }
+
+    std::vector<TradeWindow::BarterItem> TradeWindow::getMerchantItems() const
+    {
+        std::vector<BarterItem> result;
+        for (size_t i = 0; i < mTradeModel->getItemCount(); ++i)
+        {
+            const ItemStack item = mTradeModel->getItem(static_cast<ItemModel::ModelIndex>(i));
+            if (item.mType != ItemStack::Type_Barter)
+                result.push_back({ item.mBase, item.mCount, getBuyingPrice(mPtr, item.mBase) });
+        }
+        return result;
+    }
+
+    std::vector<TradeWindow::BarterItem> TradeWindow::getPlayerItems() const
+    {
+        std::vector<BarterItem> result;
+        TradeItemModel* playerTradeModel = getPlayerTradeModel();
+        const MWWorld::Ptr player = MWMechanics::getPlayer();
+        MWWorld::InventoryStore& store = player.getClass().getInventoryStore(player);
+        const int services = mPtr.getClass().getServices(mPtr);
+        for (size_t i = 0; i < playerTradeModel->getItemCount(); ++i)
+        {
+            const ItemStack item = playerTradeModel->getItem(static_cast<ItemModel::ModelIndex>(i));
+            // The same refusals as InventoryWindow::onItemSelected
+            if (item.mType == ItemStack::Type_Barter || (item.mFlags & ItemStack::Flag_Bound)
+                || item.mBase.getCellRef().getRefId() == MWWorld::ContainerStore::sGoldId
+                || !item.mBase.getClass().canSell(item.mBase, services) || store.isEquipped(item.mBase))
+                continue;
+            result.push_back({ item.mBase, item.mCount, getSellingPrice(mPtr, item.mBase) });
+        }
+        return result;
+    }
+
+    std::vector<TradeWindow::BarterItem> TradeWindow::getBuying() const
+    {
+        std::vector<BarterItem> result;
+        for (const ItemStack& item : getPlayerTradeModel()->getItemsBorrowedToUs())
+            result.push_back({ item.mBase, item.mCount, getBuyingPrice(mPtr, item.mBase) });
+        return result;
+    }
+
+    std::vector<TradeWindow::BarterItem> TradeWindow::getSelling() const
+    {
+        std::vector<BarterItem> result;
+        for (const ItemStack& item : mTradeModel->getItemsBorrowedToUs())
+            result.push_back({ item.mBase, item.mCount, getSellingPrice(mPtr, item.mBase) });
+        return result;
+    }
+
+    bool TradeWindow::addToDeal(const MWWorld::Ptr& item, size_t count)
+    {
+        // Buy: a click on the merchant's item in this window
+        for (size_t i = 0; i < mTradeModel->getItemCount(); ++i)
+        {
+            const ItemStack stack = mTradeModel->getItem(static_cast<ItemModel::ModelIndex>(i));
+            if (stack.mBase == item && stack.mType != ItemStack::Type_Barter)
+            {
+                mItemToSell = static_cast<int>(i);
+                sellItem(nullptr, std::min(count, stack.mCount));
+                return true;
+            }
+        }
+        // Sell: a click on the player's item in the inventory window, as InventoryWindow::sellItem does it
+        const std::vector<BarterItem> sellable = getPlayerItems();
+        if (std::none_of(sellable.begin(), sellable.end(), [&](const BarterItem& x) { return x.mItem == item; }))
+            return false;
+        TradeItemModel* playerTradeModel = getPlayerTradeModel();
+        for (size_t i = 0; i < playerTradeModel->getItemCount(); ++i)
+        {
+            const ItemStack stack = playerTradeModel->getItem(static_cast<ItemModel::ModelIndex>(i));
+            if (stack.mBase == item && stack.mType != ItemStack::Type_Barter)
+            {
+                const size_t lent = std::min(count, stack.mCount);
+                playerTradeModel->borrowItemFromUs(static_cast<ItemModel::ModelIndex>(i), lent);
+                borrowItem(static_cast<int>(i), lent);
+                MWBase::Environment::get().getWindowManager()->getInventoryWindow()->updateItemView();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool TradeWindow::removeFromDeal(const MWWorld::Ptr& item, size_t count)
+    {
+        // Something the player is selling, shown in this window
+        for (size_t i = 0; i < mTradeModel->getItemCount(); ++i)
+        {
+            const ItemStack stack = mTradeModel->getItem(static_cast<ItemModel::ModelIndex>(i));
+            if (stack.mBase == item && stack.mType == ItemStack::Type_Barter)
+            {
+                mItemToSell = static_cast<int>(i);
+                sellItem(nullptr, std::min(count, stack.mCount));
+                return true;
+            }
+        }
+        // Something the player is buying, shown in the inventory window
+        TradeItemModel* playerTradeModel = getPlayerTradeModel();
+        for (size_t i = 0; i < playerTradeModel->getItemCount(); ++i)
+        {
+            const ItemStack stack = playerTradeModel->getItem(static_cast<ItemModel::ModelIndex>(i));
+            if (stack.mBase == item && stack.mType == ItemStack::Type_Barter)
+            {
+                const size_t returned = std::min(count, stack.mCount);
+                playerTradeModel->returnItemBorrowedToUs(static_cast<ItemModel::ModelIndex>(i), returned);
+                returnItem(static_cast<int>(i), returned);
+                MWBase::Environment::get().getWindowManager()->getInventoryWindow()->updateItemView();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void TradeWindow::offerDeal(std::optional<int> balance)
+    {
+        if (balance)
+        {
+            mCurrentBalance = *balance;
+            updateLabels();
+        }
+        onOfferButtonClicked(mOfferButton);
     }
 
     void TradeWindow::resetReference()

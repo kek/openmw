@@ -2,6 +2,7 @@
 #define MWGUI_SpellBuyingWINDOW_H
 
 #include "referenceinterface.hpp"
+#include "serviceoffers.hpp"
 #include "windowbase.hpp"
 #include <components/esm/refid.hpp>
 namespace ESM
@@ -17,7 +18,7 @@ namespace MyGUI
 
 namespace MWGui
 {
-    class SpellBuyingWindow : public ReferenceInterface, public WindowBase
+    class SpellBuyingWindow : public ReferenceInterface, public WindowBase, public ServiceOffers
     {
     public:
         SpellBuyingWindow();
@@ -31,6 +32,10 @@ namespace MWGui
         void onResChange(int, int) override { center(); }
 
         std::string_view getWindowIdForLua() const override { return "SpellBuying"; }
+
+        MWWorld::Ptr getServiceActor() const override { return mPtr; }
+        std::vector<ServiceOffer> getOffers() const override;
+        void selectOffer(std::string_view id) override;
 
     protected:
         MyGUI::Button* mCancelButton;

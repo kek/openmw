@@ -172,6 +172,38 @@ namespace MWGui
         return player.getClass().getCreatureStats(player).getSpells().hasSpell(id);
     }
 
+    std::vector<ServiceOffer> SpellBuyingWindow::getOffers() const
+    {
+        std::vector<ServiceOffer> result;
+        const MWWorld::Ptr player = MWMechanics::getPlayer();
+        const int playerGold = player.getClass().getContainerStore(player).count(MWWorld::ContainerStore::sGoldId);
+        const MWWorld::Store<ESM::Spell>& spells = MWBase::Environment::get().getESMStore()->get<ESM::Spell>();
+        // In the order the window lists them
+        for (size_t i = 0; i < mSpellsView->getChildCount(); ++i)
+        {
+            MyGUI::Widget* button = mSpellsView->getChildAt(i);
+            auto found = mSpellsWidgetMap.find(button);
+            if (found == mSpellsWidgetMap.end())
+                continue;
+            const int price = *button->getUserData<int>();
+            result.push_back(
+                { found->second.serializeText(), spells.find(found->second)->mName, price, price <= playerGold, {} });
+        }
+        return result;
+    }
+
+    void SpellBuyingWindow::selectOffer(std::string_view id)
+    {
+        for (const auto& [button, spell] : mSpellsWidgetMap)
+        {
+            if (spell.serializeText() == id)
+            {
+                onSpellButtonClick(button);
+                return;
+            }
+        }
+    }
+
     void SpellBuyingWindow::onSpellButtonClick(MyGUI::Widget* sender)
     {
         int price = *sender->getUserData<int>();
